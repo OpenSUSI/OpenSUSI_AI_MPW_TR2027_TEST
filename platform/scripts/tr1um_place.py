@@ -21,6 +21,7 @@ ROOT = SCRIPT_DIR.parent.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from config_loader import load_design_and_pdk, parse_pin_order, resolve_output_dir
+from tr1um_prep_views import ensure_pdk_views
 
 DBU = 1000
 SITE_W = 5.4
@@ -117,7 +118,7 @@ def parse_gate_verilog(v_path: Path) -> tuple[list[tuple[str, str, dict[str, str
     return instances, nets
 
 
-def fill_gap_no_fill1(gap_sites: int) -> list[str]:
+def fill_gap_no_fill1(gap_sites: int, fill3_cell: str, fill2_cell: str) -> list[str]:
     """Decompose gap_sites >= 2 into FILL3 and FILL2 (never FILL1)."""
     if gap_sites == 0:
         return []
@@ -125,11 +126,11 @@ def fill_gap_no_fill1(gap_sites: int) -> list[str]:
         raise ValueError("Cannot fill a 1-site gap without FILL1")
     rem = gap_sites % 3
     if rem == 0:
-        return ["FILL3"] * (gap_sites // 3)
+        return [fill3_cell] * (gap_sites // 3)
     elif rem == 2:
-        return ["FILL3"] * (gap_sites // 3) + ["FILL2"]
+        return [fill3_cell] * (gap_sites // 3) + [fill2_cell]
     else:  # rem == 1 -> gap_sites >= 4
-        return ["FILL3"] * ((gap_sites - 4) // 3) + ["FILL2", "FILL2"]
+        return [fill3_cell] * ((gap_sites - 4) // 3) + [fill2_cell, fill2_cell]
 
 
 def main() -> None:
@@ -142,9 +143,17 @@ def main() -> None:
     top_module = design["design"]["top_module"]
     pin_cfg_path = pdir / design["design"]["constraints"]["pin_order"]
     syn_v_path = out_dir / "work" / f"{top_module}_syn.v"
-    cell_info_path = ROOT / pdk["views"]["cell_info_json"]
+    if pdk.get("views", {}).get("cells_lef"):
+        cell_info_path = ensure_pdk_views(args.project, ROOT)["cell_info_json"]
+    else:
+        cell_info_path = ROOT / pdk["views"]["cell_info_json"]
     out_def_path = out_dir / "work" / f"{top_module}_placed.def"
     out_rpt_path = out_dir / "reports/floorplan.json"
+
+    p_syn = pdk.get("synthesis", {})
+    tap_cell = str(p_syn.get("tap_cell", "tr1um_os_sc_11t__TAP2"))
+    fill3_cell = str(p_syn.get("fill3_cell", "tr1um_os_sc_11t__FILL3"))
+    fill2_cell = str(p_syn.get("fill2_cell", "tr1um_os_sc_11t__FILL2"))
 
     cell_info = json.loads(cell_info_path.read_text(encoding="utf-8"))
     pin_entries = parse_pin_order(pin_cfg_path)
@@ -240,7 +249,7 @@ def main() -> None:
         ry_dbu = int(round(ry * DBU))
         # 4 TAP2 columns per row
         for c_idx, tx in enumerate(TAP_XS):
-            placed_components.append((f"TAP_R{r}_C{c_idx}", "TAP2", int(round(tx * DBU)), ry_dbu, "N"))
+            placed_components.append((f"TAP_R{r}_C{c_idx}", tap_cell, int(round(tx * DBU)), ry_dbu, "N"))
             tap_count += 1
 
         for s_idx, (sx1, sx2, cap) in enumerate(SEGMENTS):
@@ -265,12 +274,12 @@ def main() -> None:
 
             cur_site = 0
             fill_idx = 0
-            for ftype in fill_gap_no_fill1(lead):
-                fw = 3 if ftype == "FILL3" else 2
+            for ftype in fill_gap_no_fill1(lead, fill3_cell, fill2_cell):
+                fw = 3 if ftype == fill3_cell else 2
                 fx = int(round((sx1 + cur_site * SITE_W) * DBU))
                 placed_components.append((f"FILL_R{r}_S{s_idx}_{fill_idx}", ftype, fx, ry_dbu, "N"))
                 fill_idx += 1
-                if ftype == "FILL3":
+                if ftype == fill3_cell:
                     fill3_count += 1
                 else:
                     fill2_count += 1
@@ -281,12 +290,12 @@ def main() -> None:
                 placed_components.append((inst, ctype, cx, ry_dbu, "N"))
                 cur_site += w_sites
 
-            for ftype in fill_gap_no_fill1(trail):
-                fw = 3 if ftype == "FILL3" else 2
+            for ftype in fill_gap_no_fill1(trail, fill3_cell, fill2_cell):
+                fw = 3 if ftype == fill3_cell else 2
                 fx = int(round((sx1 + cur_site * SITE_W) * DBU))
                 placed_components.append((f"FILL_R{r}_S{s_idx}_{fill_idx}", ftype, fx, ry_dbu, "N"))
                 fill_idx += 1
-                if ftype == "FILL3":
+                if ftype == fill3_cell:
                     fill3_count += 1
                 else:
                     fill2_count += 1

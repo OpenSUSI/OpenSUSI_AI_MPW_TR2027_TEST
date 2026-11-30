@@ -1,6 +1,6 @@
 module \$_DFFE_PN0P_ (input D, C, R, E, output Q);
   wire qb_unused;
-  MUXDFFRB _TECHMAP_REPLACE_ (
+  tr1um_os_sc_11t__MUXDFFRB _TECHMAP_REPLACE_ (
     .CK(C),
     .A(Q),
     .B(D),
@@ -13,7 +13,7 @@ endmodule
 
 module \$_DFFE_PN0N_ (input D, C, R, E, output Q);
   wire qb_unused;
-  MUXDFFRB _TECHMAP_REPLACE_ (
+  tr1um_os_sc_11t__MUXDFFRB _TECHMAP_REPLACE_ (
     .CK(C),
     .A(D),
     .B(Q),
