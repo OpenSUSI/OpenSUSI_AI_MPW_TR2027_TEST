@@ -1,0 +1,27 @@
+# ==============================================================================
+# MPW Shuttle Slot Allocation Map — TR-1um_MPW_2027TEST (2x2 Grid = 4 Slots)
+# Each merged design under designs/<project_id>/ maps to a reticle slot (col, row).
+# ==============================================================================
+schema_version: 1
+
+slots:
+  - slot_id: "S0"
+    col: 0
+    row: 0
+    project_id: "poc_alu4"
+    status: "merged"
+  - slot_id: "S1"
+    col: 1
+    row: 0
+    project_id: ""
+    status: "open"
+  - slot_id: "S2"
+    col: 0
+    row: 1
+    project_id: ""
+    status: "open"
+  - slot_id: "S3"
+    col: 1
+    row: 1
+    project_id: ""
+    status: "open"

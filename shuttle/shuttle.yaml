@@ -1,0 +1,39 @@
+# ==============================================================================
+# OpenSUSI MPW Shuttle Manifest — TR-1um_MPW_2027TEST
+# ==============================================================================
+schema_version: 1
+
+shuttle:
+  id: "tr1um-mpw-2027test"
+  name: "OpenSUSI TR-1um MPW 2027 Test Shuttle"
+  repository: "OpenSUSI/TR-1um_MPW_2027TEST"
+  status: "e2e_poc"
+  top_cell: "TR1UM_MPW_2027TEST"
+
+pdk:
+  name: "tr1um"
+  profile: "platform/pdk/profiles/tr1um.yaml"
+
+reticle:
+  grid_cols: 2
+  grid_rows: 2
+  max_slots: 4
+  slot_pitch_x_um: 2600.0   # 2500 um die + 100 um scribe street
+  slot_pitch_y_um: 2600.0
+  die_width_um: 2500.0
+  die_height_um: 2500.0
+
+# Commercial Merge Gate (Plan A: Wix EC -> Cloud Run + Firestore)
+# Phase 1: mode = "mock_pass" (payment-free E2E validation)
+# Phase 2: mode = "firestore_strict" (enforce Wix-paid slot bound to PR)
+entitlement:
+  mode: "mock_pass"
+  api_url: ""
+  portal_url: ""
+
+gcp:
+  project_id: "opensusi-eda-platform"
+  region: "asia-northeast1"
+  jobs_bucket: "gs://opensusi-mpw-jobs"
+  submissions_bucket: "gs://opensusi-mpw-submissions"
+  pdk_bucket: ""

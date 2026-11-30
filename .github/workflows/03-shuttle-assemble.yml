@@ -1,0 +1,105 @@
+# ==============================================================================
+# 03-shuttle-assemble.yml — Assemble Merged Projects into MPW Shuttle GDSII
+# ==============================================================================
+name: 03-shuttle-assemble
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "designs/**"
+      - "shuttle/allocation.yaml"
+      - "shuttle/shuttle.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  assemble-shuttle:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout main (with TR-1um PDK submodule)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate All Merged Designs
+        run: |
+          python3 - <<'PY'
+          import subprocess, sys
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_yaml
+
+          alloc = load_yaml("shuttle/allocation.yaml")
+          merged = [s["project_id"] for s in alloc.get("slots", []) if s.get("status") == "merged" and s.get("project_id")]
+          print(f"Merged projects scheduled for shuttle assembly: {merged}")
+          for pid in merged:
+              subprocess.check_call(["python3", "platform/scripts/validate.py", "--project", f"designs/{pid}", "--stage", "pre"])
+          PY
+
+      - name: Authenticate to Google Cloud (when WIF configured)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK (when WIF configured)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Run Shuttle Assembly on GCP Cloud Batch
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
+          GCS_JOBS_BUCKET: ${{ vars.GCS_JOBS_BUCKET }}
+          GCS_SUBMISSIONS_BUCKET: ${{ vars.GCS_SUBMISSIONS_BUCKET }}
+          BATCH_SA: ${{ vars.GCP_BATCH_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          EDA_IMAGE="$(python3 -c 'import sys; sys.path.insert(0, "platform/scripts"); from config_loader import load_yaml; c=load_yaml("tools/versions.yaml")["container"]; print(f"{c[\"repository\"]}:{c[\"tag\"]}")')"
+          JOB_ID="shuttle-tr1um-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
+          GCS_PREFIX="${GCS_JOBS_BUCKET%/}/${JOB_ID}"
+
+          tar -czf /tmp/repo.tar.gz --exclude='.git' --exclude='output' .
+          gcloud storage cp /tmp/repo.tar.gz "${GCS_PREFIX}/input/repo.tar.gz"
+
+          cat > /tmp/batch-shuttle.json <<EOF
+          {
+            "taskGroups": [{
+              "taskSpec": {
+                "runnables": [{ "container": { "imageUri": "${EDA_IMAGE}" } }],
+                "computeResource": { "cpuMilli": 4000, "memoryMib": 14336, "bootDiskMib": 30720 },
+                "maxRetryCount": 1,
+                "maxRunDuration": "3600s",
+                "environment": {
+                  "variables": {
+                    "FLOW_MODE": "shuttle-assemble",
+                    "GCS_INPUT_URI": "${GCS_PREFIX}/input/repo.tar.gz",
+                    "GCS_OUTPUT_URI": "${GCS_SUBMISSIONS_BUCKET%/}/tr1um-mpw-2027test/shuttle/${GITHUB_SHA}"
+                  }
+                }
+              },
+              "taskCount": 1,
+              "parallelism": 1
+            }],
+            "allocationPolicy": {
+              "instances": [{ "policy": { "machineType": "e2-standard-4", "provisioningModel": "SPOT" } }],
+              "serviceAccount": { "email": "${BATCH_SA}" }
+            },
+            "logsPolicy": { "destination": "CLOUD_LOGGING" }
+          }
+          EOF
+
+          gcloud batch jobs submit "${JOB_ID}" \
+            --project="${GCP_PROJECT_ID}" \
+            --location="${GCP_REGION}" \
+            --config=/tmp/batch-shuttle.json

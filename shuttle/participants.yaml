@@ -1,0 +1,26 @@
+# ==============================================================================
+# Approved Participants & Execution Tiers (Abuse Protection Gate)
+# Users listed here can auto-trigger remote GCP Gemini jobs upon Issue creation.
+# Unlisted users require a maintainer to add the `approved` label on the Issue.
+# ==============================================================================
+schema_version: 1
+
+tiers:
+  test_poc:
+    machine_type: "e2-standard-4"
+    max_run_duration: "2700s"
+    max_turns: 40
+    max_runs_per_day: 10
+  student:
+    machine_type: "e2-standard-4"
+    max_run_duration: "1800s"
+    max_turns: 30
+    max_runs_per_day: 3
+
+participants:
+  - github_user: "jun1okamura"
+    tier: "test_poc"
+    role: "maintainer"
+  - github_user: "opensusi-bot"
+    tier: "test_poc"
+    role: "automation"

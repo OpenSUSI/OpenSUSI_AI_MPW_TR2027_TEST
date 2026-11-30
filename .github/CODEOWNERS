@@ -1,0 +1,7 @@
+# Platform-managed paths — require OpenSUSI maintainer review
+/.github/       @OpenSUSI/maintainers
+/tools/         @OpenSUSI/maintainers
+/.gemini/       @OpenSUSI/maintainers
+/platform/      @OpenSUSI/maintainers
+/shuttle/       @OpenSUSI/maintainers
+/README.md      @OpenSUSI/maintainers

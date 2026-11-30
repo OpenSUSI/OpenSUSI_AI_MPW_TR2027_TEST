@@ -1,0 +1,176 @@
+# ==============================================================================
+# 02-pr-signoff.yml — PR Governance + Non-AI Clean-Room Sign-Off + Entitlement
+# Enforced via GitHub Branch Protection on `main`
+# ==============================================================================
+name: 02-pr-signoff
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  group: pr-signoff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # ----------------------------------------------------------------------------
+  # Check 1: Path Governance & Schema Pre-Validation
+  # ----------------------------------------------------------------------------
+  path-governance:
+    runs-on: ubuntu-24.04
+    outputs:
+      project_id: ${{ steps.policy.outputs.project_id }}
+      project_dir: ${{ steps.policy.outputs.project_dir }}
+    steps:
+      - name: Checkout PR (with TR-1um PDK submodule)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Enforce PR Path & Binary Hygiene Policy
+        id: policy
+        run: |
+          git fetch origin main
+          python3 platform/scripts/check_pr_policy.py \
+            --base origin/main \
+            --head HEAD \
+            --output-json /tmp/pr_policy.json
+          echo "project_id=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["project_id"])')" >> "$GITHUB_OUTPUT"
+          echo "project_dir=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["project_dir"])')" >> "$GITHUB_OUTPUT"
+
+      - name: Pre-Validate Project Schema & Pinout
+        run: |
+          python3 platform/scripts/validate.py --project "${{ steps.policy.outputs.project_dir }}" --stage pre
+
+  # ----------------------------------------------------------------------------
+  # Check 2: Commercial Shuttle Slot Entitlement Gate (Phase 1: mock_pass)
+  # ----------------------------------------------------------------------------
+  entitlement-check:
+    runs-on: ubuntu-24.04
+    needs: path-governance
+    steps:
+      - name: Checkout PR
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Verify Shuttle Slot Entitlement (Plan A: Wix / Firestore)
+        run: |
+          python3 platform/scripts/check_entitlement.py \
+            --project "${{ needs.path-governance.outputs.project_dir }}" \
+            --pr-number "${{ github.event.pull_request.number }}"
+
+  # ----------------------------------------------------------------------------
+  # Check 3: Deterministic Non-AI Clean-Room Sign-Off (10 Gates)
+  # ----------------------------------------------------------------------------
+  cleanroom-signoff:
+    runs-on: ubuntu-24.04
+    needs: path-governance
+    steps:
+      - name: Checkout PR (with TR-1um PDK submodule)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Authenticate to Google Cloud (when WIF configured)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK (when WIF configured)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Run Deterministic Sign-Off on GCP Cloud Batch
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
+          GCS_JOBS_BUCKET: ${{ vars.GCS_JOBS_BUCKET }}
+          GCS_SUBMISSIONS_BUCKET: ${{ vars.GCS_SUBMISSIONS_BUCKET }}
+          BATCH_SA: ${{ vars.GCP_BATCH_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ needs.path-governance.outputs.project_id }}
+          PROJECT_DIR: ${{ needs.path-governance.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          EDA_IMAGE="$(python3 -c 'import sys; sys.path.insert(0, "platform/scripts"); from config_loader import load_yaml; c=load_yaml("tools/versions.yaml")["container"]; print(f"{c[\"repository\"]}:{c[\"tag\"]}")')"
+          JOB_ID="signoff-${PROJECT_ID//_/-}-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
+          JOB_ID="$(echo "${JOB_ID}" | tr '[:upper:]' '[:lower:]' | cut -c1-63 | sed 's/-$//')"
+          GCS_PREFIX="${GCS_JOBS_BUCKET%/}/${JOB_ID}"
+
+          tar -czf /tmp/repo.tar.gz --exclude='.git' --exclude='output' .
+          gcloud storage cp /tmp/repo.tar.gz "${GCS_PREFIX}/input/repo.tar.gz"
+
+          cat > /tmp/batch-signoff.json <<EOF
+          {
+            "taskGroups": [{
+              "taskSpec": {
+                "runnables": [{ "container": { "imageUri": "${EDA_IMAGE}" } }],
+                "computeResource": { "cpuMilli": 4000, "memoryMib": 14336, "bootDiskMib": 30720 },
+                "maxRetryCount": 1,
+                "maxRunDuration": "1800s",
+                "environment": {
+                  "variables": {
+                    "FLOW_MODE": "signoff",
+                    "PROJECT_DIR": "${PROJECT_DIR}",
+                    "GCS_INPUT_URI": "${GCS_PREFIX}/input/repo.tar.gz",
+                    "GCS_OUTPUT_URI": "${GCS_PREFIX}/output",
+                    "SUBMISSION_GCS_URI": "${GCS_SUBMISSIONS_BUCKET%/}/tr1um-mpw-2027test/${PROJECT_ID}/${GITHUB_SHA}"
+                  }
+                }
+              },
+              "taskCount": 1,
+              "parallelism": 1
+            }],
+            "allocationPolicy": {
+              "instances": [{ "policy": { "machineType": "e2-standard-4", "provisioningModel": "SPOT" } }],
+              "serviceAccount": { "email": "${BATCH_SA}" }
+            },
+            "logsPolicy": { "destination": "CLOUD_LOGGING" }
+          }
+          EOF
+
+          gcloud batch jobs submit "${JOB_ID}" \
+            --project="${GCP_PROJECT_ID}" \
+            --location="${GCP_REGION}" \
+            --config=/tmp/batch-signoff.json
+
+          while true; do
+            STATE="$(gcloud batch jobs describe "${JOB_ID}" --project="${GCP_PROJECT_ID}" --location="${GCP_REGION}" --format='value(status.state)')"
+            echo "  Sign-Off Batch State: ${STATE}"
+            [[ "${STATE}" == "SUCCEEDED" ]] && break
+            [[ "${STATE}" == "FAILED" ]] && exit 1
+            sleep 15
+          done
+
+      - name: Fallback Local RTL & Pre-Signoff Check (when GCP WIF not yet configured)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER == ''
+        run: |
+          sudo apt-get update && sudo apt-get install -y iverilog
+          eval "$(python3 platform/scripts/config_loader.py --project "${{ needs.path-governance.outputs.project_dir }}" --shell)"
+          mkdir -p "${OUTPUT_ABS_DIR}/work" "${OUTPUT_ABS_DIR}/logs"
+          iverilog -g2005 -o "${OUTPUT_ABS_DIR}/work/sim_rtl.vvp" ${DESIGN_RTL_FILES} "${DESIGN_TESTBENCH}"
+          vvp "${OUTPUT_ABS_DIR}/work/sim_rtl.vvp" | tee "${OUTPUT_ABS_DIR}/logs/rtl_sim.log"
+          grep -q "PASS:" "${OUTPUT_ABS_DIR}/logs/rtl_sim.log"
+          echo "NOTE: Full 10-gate Clean-Room Sign-Off runs on GCP Cloud Batch once WIF vars are set."

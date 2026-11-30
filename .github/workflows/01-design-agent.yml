@@ -1,0 +1,291 @@
+# ==============================================================================
+# 01-design-agent.yml — Issue / /gemini Comment -> Branch -> GCP Gemini -> PR
+# OpenSUSI/TR-1um_MPW_2027TEST (Aggregation-Site-First E2E Workflow)
+# ==============================================================================
+name: 01-design-agent
+
+on:
+  issues:
+    types: [opened, labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  id-token: write
+
+concurrency:
+  group: design-agent-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  design-agent:
+    runs-on: ubuntu-24.04
+    if: >-
+      (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
+      (github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/gemini'))
+
+    steps:
+      - name: Checkout main (with TR-1um PDK submodule)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check Participant Authorization Gate
+        id: authz
+        env:
+          ACTOR: ${{ github.actor }}
+          LABELS_JSON: ${{ toJson(github.event.issue.labels.*.name) }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_yaml
+
+          actor = os.environ["ACTOR"]
+          labels = set(json.loads(os.environ.get("LABELS_JSON", "[]")))
+          data = load_yaml("shuttle/participants.yaml")
+          allowed_users = {p["github_user"] for p in data.get("participants", []) if isinstance(p, dict)}
+
+          approved = (actor in allowed_users) or ("approved" in labels)
+          print(f"approved={'true' if approved else 'false'}")
+          PY
+
+      - name: Request Maintainer Approval if Unauthorized
+        if: steps.authz.outputs.approved != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "${ISSUE_NUM}" --body "⏳ Thanks for submitting your chip design! Your GitHub account (\`@${{ github.actor }}\`) is not yet listed in \`shuttle/participants.yaml\`. A maintainer will review and add the \`approved\` label to launch the remote GCP Gemini design job."
+
+      - name: Parse Issue & Create/Update Design Branch
+        if: steps.authz.outputs.approved == 'true'
+        id: scaffold
+        env:
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          ISSUE_USER: ${{ github.event.issue.user.login }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          IS_COMMENT: ${{ github.event_name == 'issue_comment' }}
+          COMMENT_BODY: ${{ github.event.comment.body || '' }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "${ISSUE_BODY}" > /tmp/issue_body.md
+
+          # Extract project metadata (dry run first to discover branch name)
+          python3 platform/scripts/scaffold_project.py \
+            --issue-number "${ISSUE_NUM}" \
+            --github-user "${ISSUE_USER}" \
+            --issue-body-file /tmp/issue_body.md \
+            --force \
+            --output-json /tmp/project_meta.json
+
+          PROJECT_ID="$(python3 -c 'import json; print(json.load(open("/tmp/project_meta.json"))["project_id"])')"
+          BRANCH="$(python3 -c 'import json; print(json.load(open("/tmp/project_meta.json"))["branch_name"])')"
+          PROJECT_DIR="designs/${PROJECT_ID}"
+
+          git config user.name "opensusi-bot"
+          git config user.email "bot@opensusi.org"
+
+          if git ls-remote --exit-code --heads origin "${BRANCH}" >/dev/null 2>&1; then
+            git fetch origin "${BRANCH}"
+            git checkout -B "${BRANCH}" "origin/${BRANCH}"
+          else
+            git checkout -b "${BRANCH}"
+            python3 platform/scripts/scaffold_project.py \
+              --issue-number "${ISSUE_NUM}" \
+              --github-user "${ISSUE_USER}" \
+              --issue-body-file /tmp/issue_body.md \
+              --force \
+              --output-json /tmp/project_meta.json
+            git add "${PROJECT_DIR}"
+            git commit -m "chore(${PROJECT_ID}): scaffold project from issue #${ISSUE_NUM}"
+            git push -u origin "${BRANCH}"
+          fi
+
+          {
+            echo "project_id=${PROJECT_ID}"
+            echo "project_dir=${PROJECT_DIR}"
+            echo "branch=${BRANCH}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Notify Issue (Branch Created)
+        if: steps.authz.outputs.approved == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          BRANCH: ${{ steps.scaffold.outputs.branch }}
+          PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
+        run: |
+          if [[ -z "${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}" ]]; then
+            gh issue comment "${ISSUE_NUM}" --body "✅ Branch \`${BRANCH}\` and scaffold \`${PROJECT_DIR}/\` are ready.\n\n⚠️ **GCP WIF not configured yet**: Set repository variables \`GCP_WORKLOAD_IDENTITY_PROVIDER\`, \`GCP_SERVICE_ACCOUNT\`, \`GCP_BATCH_SERVICE_ACCOUNT\`, \`GCP_PROJECT_ID\`, and \`GCS_JOBS_BUCKET\` to enable remote GCP Gemini execution."
+          else
+            gh issue comment "${ISSUE_NUM}" --body "🚀 Design branch \`${BRANCH}\` ready (\`${PROJECT_DIR}/\`). Launching remote **Gemini on GCP Cloud Batch** with pinned \`tools/versions.yaml\` & \`.gemini/skills/\`..."
+          fi
+
+      - name: Authenticate to Google Cloud (WIF Keyless OIDC)
+        if: steps.authz.outputs.approved == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK
+        if: steps.authz.outputs.approved == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Submit & Wait for GCP Cloud Batch Remote Gemini Job
+        if: steps.authz.outputs.approved == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        id: gcp_job
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
+          GCS_JOBS_BUCKET: ${{ vars.GCS_JOBS_BUCKET }}
+          BATCH_SA: ${{ vars.GCP_BATCH_SERVICE_ACCOUNT }}
+          PROJECT_ID: ${{ steps.scaffold.outputs.project_id }}
+          PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          USER_INSTRUCTION: ${{ github.event_name == 'issue_comment' && github.event.comment.body || 'Implement the chip design from docs/design-spec.md and achieve PASS across all 10 sign-off gates.' }}
+        run: |
+          set -euo pipefail
+          EDA_IMAGE="$(python3 -c 'import sys; sys.path.insert(0, "platform/scripts"); from config_loader import load_yaml; c=load_yaml("tools/versions.yaml")["container"]; print(f"{c[\"repository\"]}:{c[\"tag\"]}")')"
+          GEMINI_MODEL="$(python3 -c 'import sys; sys.path.insert(0, "platform/scripts"); from config_loader import load_yaml; print(load_yaml("tools/versions.yaml")["ai"]["default_model"])')"
+
+          JOB_ID="ai-${PROJECT_ID//_/-}-i${ISSUE_NUM}-${GITHUB_RUN_NUMBER}"
+          JOB_ID="$(echo "${JOB_ID}" | tr '[:upper:]' '[:lower:]' | cut -c1-63 | sed 's/-$//')"
+          GCS_PREFIX="${GCS_JOBS_BUCKET%/}/${JOB_ID}"
+
+          # Stage repo snapshot (including TR-1um PDK submodule, excluding .git and output/)
+          tar -czf /tmp/repo.tar.gz --exclude='.git' --exclude='output' .
+          gcloud storage cp /tmp/repo.tar.gz "${GCS_PREFIX}/input/repo.tar.gz"
+
+          cat > /tmp/batch-job.json <<EOF
+          {
+            "taskGroups": [{
+              "taskSpec": {
+                "runnables": [{ "container": { "imageUri": "${EDA_IMAGE}" } }],
+                "computeResource": { "cpuMilli": 4000, "memoryMib": 14336, "bootDiskMib": 30720 },
+                "maxRetryCount": 0,
+                "maxRunDuration": "2700s",
+                "environment": {
+                  "variables": {
+                    "FLOW_MODE": "ai-design",
+                    "PROJECT_DIR": "${PROJECT_DIR}",
+                    "GEMINI_MODEL": "${GEMINI_MODEL}",
+                    "GOOGLE_GENAI_USE_VERTEXAI": "true",
+                    "GOOGLE_CLOUD_PROJECT": "${GCP_PROJECT_ID}",
+                    "GOOGLE_CLOUD_LOCATION": "global",
+                    "GEMINI_INSTRUCTION": "${USER_INSTRUCTION}",
+                    "GCS_INPUT_URI": "${GCS_PREFIX}/input/repo.tar.gz",
+                    "GCS_OUTPUT_URI": "${GCS_PREFIX}/output"
+                  }
+                }
+              },
+              "taskCount": 1,
+              "parallelism": 1
+            }],
+            "allocationPolicy": {
+              "instances": [{ "policy": { "machineType": "e2-standard-4", "provisioningModel": "SPOT" } }],
+              "serviceAccount": { "email": "${BATCH_SA}" }
+            },
+            "logsPolicy": { "destination": "CLOUD_LOGGING" },
+            "labels": {
+              "platform": "opensusi-aggregation",
+              "shuttle": "tr1um-mpw-2027test",
+              "project": "${PROJECT_ID//_/-}",
+              "github_user": "${{ github.actor }}"
+            }
+          }
+          EOF
+
+          gcloud batch jobs submit "${JOB_ID}" \
+            --project="${GCP_PROJECT_ID}" \
+            --location="${GCP_REGION}" \
+            --config=/tmp/batch-job.json
+
+          echo "Waiting for Cloud Batch job ${JOB_ID}..."
+          while true; do
+            STATE="$(gcloud batch jobs describe "${JOB_ID}" --project="${GCP_PROJECT_ID}" --location="${GCP_REGION}" --format='value(status.state)')"
+            echo "  State: ${STATE}"
+            if [[ "${STATE}" == "SUCCEEDED" || "${STATE}" == "FAILED" ]]; then
+              break
+            fi
+            sleep 20
+          done
+
+          mkdir -p /tmp/batch_out
+          gcloud storage cp -r "${GCS_PREFIX}/output/${PROJECT_DIR}/*" "${PROJECT_DIR}/" || true
+          echo "job_id=${JOB_ID}" >> "$GITHUB_OUTPUT"
+          echo "state=${STATE}" >> "$GITHUB_OUTPUT"
+
+      - name: Commit Design Outputs & Open Pull Request
+        if: steps.authz.outputs.approved == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          PROJECT_ID: ${{ steps.scaffold.outputs.project_id }}
+          PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
+          BRANCH: ${{ steps.scaffold.outputs.branch }}
+          JOB_ID: ${{ steps.gcp_job.outputs.job_id }}
+          JOB_STATE: ${{ steps.gcp_job.outputs.state }}
+        run: |
+          set -euo pipefail
+          # Only stage sanitized files under designs/<project_id>/
+          git add "${PROJECT_DIR}"
+          if ! git diff --cached --quiet; then
+            git commit -m "feat(${PROJECT_ID}): AI-generated TR-1um design (batch ${JOB_ID})"
+            git push origin "${BRANCH}"
+          fi
+
+          OVERALL="UNKNOWN"
+          SUMMARY_MD="No summary.json generated."
+          if [[ -f "${PROJECT_DIR}/reports/summary.json" ]]; then
+            OVERALL="$(python3 -c "import json; print(json.load(open('${PROJECT_DIR}/reports/summary.json')).get('overall_status', 'FAIL'))")"
+            SUMMARY_MD="$(python3 - <<PY
+          import json
+          s = json.load(open("${PROJECT_DIR}/reports/summary.json"))
+          m = s.get("metrics", {})
+          c = s.get("checks", {})
+          lines = [
+              f"### Sign-Off Scorecard (\`{s.get('overall_status')}\`)",
+              "| Gate | Status |",
+              "| :--- | :---: |",
+          ]
+          for k, v in c.items():
+              icon = "✅" if v == "PASS" else "❌"
+              lines.append(f"| \`{k}\` | {icon} {v} |")
+          lines += [
+              "",
+              "### PPA Telemetry",
+              f"- **Stdcells**: {m.get('stdcell_count')} (FFs: {m.get('ff_count')}) | **Utilization**: {m.get('utilization_pct')}%",
+              f"- **Wirelength**: {m.get('wirelength_um')} um | **Vias**: {m.get('signal_vias')}",
+              f"- **STA WNS**: {m.get('sta_wns_ns')} ns | **Est. Fmax**: {m.get('est_fmax_mhz')} MHz",
+              f"- **DRC**: OpenROAD={m.get('openroad_drc')}, KLayout={m.get('klayout_drc_errors')}, IP62={m.get('ip62_drc_errors')} | **LVS**: {m.get('lvs_match')}",
+          ]
+          print("\n".join(lines))
+          PY
+          )"
+          fi
+
+          EXISTING_PR="$(gh pr list --head "${BRANCH}" --json number --jq '.[0].number // empty')"
+          if [[ -z "${EXISTING_PR}" ]]; then
+            DRAFT_FLAG="--draft"
+            [[ "${OVERALL}" == "PASS" ]] && DRAFT_FLAG=""
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "[${PROJECT_ID}] TR-1um Chip Design (Issue #${ISSUE_NUM})" \
+              --body "Closes #${ISSUE_NUM}\n\nRemote GCP Gemini job: \`${JOB_ID}\` (\`${JOB_STATE}\`)\n\n${SUMMARY_MD}\n\n---\nComment \`/gemini <your instruction>\` to iterate on this design." \
+              ${DRAFT_FLAG}
+          else
+            gh pr comment "${EXISTING_PR}" --body "🔄 Updated by remote Gemini job \`${JOB_ID}\` (\`${JOB_STATE}\`).\n\n${SUMMARY_MD}"
+          fi

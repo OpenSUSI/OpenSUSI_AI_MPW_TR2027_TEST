@@ -1,0 +1,40 @@
+# ==============================================================================
+# OpenSUSI TR-1um_MPW_2027TEST — Pinned Tool & Container Versions
+# Single Source of Truth paired with .gemini/skills/<tool>/SKILL.md
+# ==============================================================================
+schema_version: 1
+
+container:
+  repository: "asia-northeast1-docker.pkg.dev/opensusi-eda-platform/eda/opensusi-eda"
+  tag: "v0.2.0"
+  digest: "sha256:TBD_AFTER_V0_2_0_PUSH"
+  platform: "linux/amd64"
+
+ai:
+  provider: "vertex-ai"
+  gemini_cli_version: "0.1.x"
+  default_model: "gemini-2.5-pro"
+  max_turns: 40
+  max_run_duration: "2700s"
+
+eda_tools:
+  iverilog: "12.0"
+  yosys: "0.68"
+  openroad: "v2.0"
+  klayout: "0.30.13"
+  ngspice: "43"
+
+pdk:
+  name: "tr1um"
+  repo: "https://github.com/OpenSUSI/TR-1um.git"
+  branch: "dev"
+  commit: "2ff6673e4e70507e49af2d0c10d8ec487f2cfbd2"
+  profile: "platform/pdk/profiles/tr1um.yaml"
+
+skills:
+  iverilog: ".gemini/skills/iverilog/SKILL.md"
+  yosys: ".gemini/skills/yosys/SKILL.md"
+  openroad: ".gemini/skills/openroad/SKILL.md"
+  klayout: ".gemini/skills/klayout/SKILL.md"
+  pdk_tr1um: ".gemini/skills/pdk-tr1um/SKILL.md"
+  shuttle_signoff: ".gemini/skills/shuttle-signoff/SKILL.md"

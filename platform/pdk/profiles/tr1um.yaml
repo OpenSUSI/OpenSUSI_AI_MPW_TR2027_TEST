@@ -1,0 +1,103 @@
+# ==============================================================================
+# OpenSUSI TR-1um PDK Profile (Aggregation Site Platform Profile)
+# Reference: OpenSUSI TR-1um 1.0 um CMOS, 2-Metal (M1/M2), 5.0 V
+# ==============================================================================
+
+name: "tr1um"
+display_name: "OpenSUSI TR-1um (1.0 um CMOS, 2M, 5.0 V)"
+status: "active_poc"
+flow_driver: "tr1um_2m"
+
+upstream:
+  repo: "https://github.com/OpenSUSI/TR-1um.git"
+  ref: "dev"
+  commit: "2ff6673e4e70507e49af2d0c10d8ec487f2cfbd2"
+  dir: "libs.tech"
+
+technology:
+  node_nm: 1000
+  vdd_v: 5.0
+  dbu_um: 0.001
+  dbu_per_micron: 1000
+  metal_layers: "METAL1-METAL2"
+  top_cell_prefix: "tr_1um_"
+
+geometry:
+  die_width_um: 2500.0
+  die_height_um: 2500.0
+  core_width_um: 1840.0
+  core_height_um: 1840.0
+  core_offset_x_um: -920.0
+  core_offset_y_um: -920.0
+  site_name: "TR1UM"
+  site_width_um: 5.4
+  row_height_um: 59.4
+  num_rows: 11
+  row_origin_y_um: 27.0
+  row_pitch_um: 145.8
+  frame_cells:
+    - "OSS_FRAME"
+    - "OSS_FRAME_GIO"
+    - "OSS_FRAME_TEG"
+
+synthesis:
+  dont_use_cells:
+    - "BUFTH"
+    - "DEL1"
+    - "OSS_ESD_5V_DIO"
+    - "REG8x16"
+    - "RSLATCH"
+  buffer_cell: "BUF_X2"
+  buffer_in_pin: "A"
+  buffer_out_pin: "Y"
+  tie_cells_supported: false
+
+views:
+  # Digital RTL-to-GDS collateral (decoupled from upstream TR-1um submodule)
+  liberty: "platform/pdk/profiles/tr1um_collateral/stdcell/tr1um_typ_5v0_25c.lib"
+  cell_info_json: "platform/pdk/profiles/tr1um_collateral/stdcell/cell_info.json"
+  stdcell_gds: "platform/pdk/profiles/tr1um_collateral/stdcell/TR-1um_STDCELL.gds"
+  stdcell_spice_dir: "platform/pdk/profiles/tr1um_collateral/stdcell/simulation"
+  pad_spice: "platform/pdk/profiles/tr1um_collateral/spice/oss_esd_pads.spice"
+  tech_lef: "platform/pdk/profiles/tr1um_collateral/openroad/TR-1um_tech_clean.lef"
+  grt_cells_lef: "platform/pdk/profiles/tr1um_collateral/openroad/TR-1um_cells_grt_m1.lef"
+  drt_cells_lef: "platform/pdk/profiles/tr1um_collateral/openroad/TR-1um_cells_m2only.lef"
+  dffe_map: "platform/pdk/profiles/tr1um_collateral/openroad/dffe_map.v"
+  primitives_v: "platform/pdk/profiles/tr1um_collateral/openroad/primitives.v"
+  abc_constr: "platform/pdk/profiles/tr1um_collateral/openroad/abc.constr"
+  # Official OpenSUSI/TR-1um submodule views
+  frame_gds: "platform/pdk/tr1um/libs.tech/klayout/libraries/TR-1um_frame_25x25.gds"
+
+signoff:
+  drc_mode: "tr1um"
+  lvs_mode: "tr1um"
+  drc_deck: "platform/pdk/tr1um/libs.tech/klayout/tech/drc/run.drc"
+  lvs_deck: "platform/pdk/tr1um/libs.tech/klayout/tech/lvs/run.lvs"
+  mdp_deck: "platform/pdk/tr1um/libs.tech/klayout/tech/drc/run_mdp.drc"
+  ip62_deck: "platform/pdk/tr1um/libs.tech/klayout/tech/drc/run_IP62.drc"
+
+padframe:
+  frame_cell: "OSS_FRAME_GIO"
+  wrapper_cell: "OSS_FRAME"
+  dio_cell: "OSS_ESD_5V_DIO"
+  vdd_cell: "OSS_ESD_5V_VDD"
+  vss_cell: "OSS_ESD_5V_VSS"
+  total_pads: 16
+  signal_pads:
+    - "P1"
+    - "P2"
+    - "P3"
+    - "P4"
+    - "P5"
+    - "P6"
+    - "P7"
+    - "P9"
+    - "P10"
+    - "P11"
+    - "P12"
+    - "P13"
+    - "P14"
+    - "P15"
+  power_pads:
+    vdd: "P16"
+    vss: "P8"

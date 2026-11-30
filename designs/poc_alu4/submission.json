@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-11-30T01:03:44.735632+00:00",
+  "shuttle_id": "tr1um-mpw-2027test",
+  "project_id": "poc_alu4",
+  "top_module": "top",
+  "top_cell": "tr_1um_poc_alu4",
+  "pdk": "tr1um",
+  "signoff_status": "PASS",
+  "gcs_uri": "gs://opensusi-mpw-submissions/tr1um-mpw-2027test/poc_alu4/local",
+  "artifacts": {
+    "gds": {
+      "filename": "tr_1um_poc_alu4.gds",
+      "sha256": "d177d2eb26cb72a737db1769c418925ef5a324b6dbb17d88128dd6db76f56962"
+    },
+    "spice": {
+      "filename": "tr_1um_poc_alu4.cir",
+      "sha256": "ca338c99537046808b8723c02da9d549e511808439091264153013db143c7fe9"
+    },
+    "mdp_gds": {
+      "filename": "IP62_poc_alu4.gds",
+      "sha256": "84bf4409aba2f62b5e8852a0ed40e5f6d00fbc30765a19e02c2623a297f79eb8"
+    },
+    "bundle": {
+      "filename": "tr_1um_poc_alu4_mpw_bundle.tar.gz",
+      "sha256": "8935b0980d7c35f97a7c02e1008ee4f52e982bf2862b7d781d92735968f6b748"
+    }
+  },
+  "tools_version": {
+    "container_tag": "v0.2.0",
+    "container_digest": "sha256:TBD_AFTER_V0_2_0_PUSH"
+  }
+}

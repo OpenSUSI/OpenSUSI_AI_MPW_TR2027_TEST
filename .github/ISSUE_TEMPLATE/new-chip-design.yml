@@ -1,0 +1,92 @@
+name: "New TR-1um Chip Design"
+description: "Start a new AI-assisted chip design project on the OpenSUSI TR-1um_MPW_2027TEST shuttle."
+title: "[Chip Design] <project_id>: <short title>"
+labels: ["chip-design"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Welcome to **OpenSUSI/TR-1um_MPW_2027TEST**!
+        Submitting this issue automatically creates a design branch (`design/issue-<N>-<project_id>`),
+        launches **remote Gemini on GCP Cloud Batch** with pinned TR-1um EDA tools and `SKILL.md` recipes,
+        and opens a Pull Request once sign-off completes.
+
+        **TR-1um Physical Limits (`OSS_FRAME_GIO`):**
+        - 1.0 um CMOS, 2-Metal (`METAL1`/`METAL2`), 5.0 V
+        - **Max 14 scalar signal pins** (`P1`–`P7`, `P9`–`P15`) + fixed `VDD` (`P16`) & `VSS` (`P8`)
+        - Core budget: `<= 600` standard cells, `<= 80%` utilization, `~10 MHz` typical clock
+
+  - type: input
+    id: project_id
+    attributes:
+      label: "Project ID"
+      description: "Lowercase alphanumeric + underscore, 3–24 chars (e.g. `spi_pwm_ctrl`). Used for `designs/<project_id>/` and top cell `tr_1um_<project_id>`."
+      placeholder: "my_alu4"
+    validations:
+      required: true
+
+  - type: input
+    id: title
+    attributes:
+      label: "Project Title"
+      description: "Short human-readable title for your chip."
+      placeholder: "4-bit Registered ALU & Accumulator"
+    validations:
+      required: true
+
+  - type: input
+    id: top_module
+    attributes:
+      label: "Top Module Name"
+      description: "Verilog top-level module name (default: `top`)."
+      value: "top"
+    validations:
+      required: true
+
+  - type: input
+    id: clock_mhz
+    attributes:
+      label: "Target Clock (MHz)"
+      description: "Target operating clock frequency in MHz (recommended: 5–15 MHz for TR-1um)."
+      value: "10"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: slot_size
+    attributes:
+      label: "Slot Size"
+      description: "MPW reticle slot footprint."
+      options:
+        - "1x1"
+      default: 0
+    validations:
+      required: true
+
+  - type: textarea
+    id: design_spec
+    attributes:
+      label: "Functional Specification & Pinout"
+      description: "Describe the chip's functionality, I/O ports (max 14 scalar signals including `clk` and `rst_n`), reset behavior, and test cases."
+      placeholder: |
+        ### Overview
+        Describe what your digital core does.
+
+        ### Ports (<= 14 total scalar signals)
+        - `clk` (IN): system clock
+        - `rst_n` (IN): async active-low reset
+        - ...
+
+        ### Verification Scenarios
+        1. Reset behavior
+        2. Core functional operations
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: "References (Optional)"
+      description: "Links to datasheets, protocol specs, or additional notes."
+    validations:
+      required: false

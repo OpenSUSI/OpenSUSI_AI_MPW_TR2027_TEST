@@ -1,0 +1,52 @@
+# ==============================================================================
+# Project Design Manifest — designs/poc_alu4/design.yaml
+# Shuttle: OpenSUSI/TR-1um_MPW_2027TEST (PDK: TR-1um)
+# ==============================================================================
+
+schema_version: 1
+
+project:
+  name: "poc_alu4"
+  title: "4-bit Registered ALU & Accumulator (TR-1um Reference Design)"
+  author: "OpenSUSI Maintainer"
+  github_user: "opensusi_poc"
+  issue_number: 0
+  slot_size: "1x1"
+  description: "Reference TR-1um digital core validating the Aggregation-Site-First AI-Assisted Chip Design Platform E2E flow."
+
+pdk:
+  name: "tr1um"
+  profile: "platform/pdk/profiles/tr1um.yaml"
+
+design:
+  top_module: "top"
+  top_cell: "tr_1um_poc_alu4"
+  rtl_files:
+    - "rtl/top.v"
+  constraints:
+    sdc: "constraints/timing.sdc"
+    pin_order: "constraints/pin_order.cfg"
+
+targets:
+  clock_port: "clk"
+  clock_period_ns: 100.0
+  max_utilization_pct: 80.0
+  max_stdcells: 600
+  target_fmax_mhz: 10.0
+
+verification:
+  testbench: "verification/testbench/tb_top.v"
+  sim_timeout_sec: 60
+
+signoff:
+  precheck: true
+  drc: true
+  lvs:
+    enabled: true
+    netlist_only: false
+    strict_ports: true
+  mdp:
+    enabled: true
+    file: "IP62_poc_alu4.gds"
+  sta:
+    enabled: true
