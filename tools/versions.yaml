@@ -13,7 +13,7 @@ container:
 ai:
   provider: "vertex-ai"
   gemini_cli_version: "0.71.1"
-  default_model: "gemini-2.5-pro"
+  default_model: "gemini-3.8-flash"
   max_turns: 40
   max_run_duration: "2700s"
 
