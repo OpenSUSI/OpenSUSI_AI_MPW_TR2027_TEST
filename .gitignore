@@ -17,5 +17,6 @@ __pycache__/
 *.extracted
 *.tar.gz
 
-# Whitelist platform PDK standard-cell collateral GDS
+# Whitelist platform PDK stdcell & official shuttle TEG/FILL/logo GDS files
 !platform/pdk/profiles/**/*.gds
+!platform/shuttle/**/*.gds

@@ -1,5 +1,6 @@
 # ==============================================================================
 # OpenSUSI MPW Shuttle Manifest — TR-1um_MPW_2027TEST
+# Reticle layout, TEG/FILL, corner logos, and XY marks follow OpenSUSI_MPW_TR2026
 # ==============================================================================
 schema_version: 1
 
@@ -8,20 +9,46 @@ shuttle:
   name: "OpenSUSI TR-1um MPW 2027 Test Shuttle"
   repository: "OpenSUSI/TR-1um_MPW_2027TEST"
   status: "e2e_poc"
-  top_cell: "TR1UM_MPW_2027TEST"
+  top_cell: "AGGREGATED_TOP"
 
 pdk:
   name: "tr1um"
   profile: "platform/pdk/profiles/tr1um.yaml"
 
+# Official OpenSUSI TR-1um 8x8 MPW Reticle Specification (20mm x 20mm centered at 0,0)
 reticle:
-  grid_cols: 2
-  grid_rows: 2
-  max_slots: 4
-  slot_pitch_x_um: 2600.0   # 2500 um die + 100 um scribe street
-  slot_pitch_y_um: 2600.0
+  grid_cols: 8
+  grid_rows: 8
+  max_slots: 63                 # Tile 0 = TEG, Tiles 1..63 = user designs (empty -> GDSII_FILL)
+  slot_pitch_x_um: 2500.0
+  slot_pitch_y_um: 2500.0
   die_width_um: 2500.0
   die_height_um: 2500.0
+  teg_gds: "platform/shuttle/system/IP62_wladek60.gds"
+  fill_gds: "platform/shuttle/system/GDSII_FILL.gds"
+
+logo:
+  dir: "platform/shuttle/logos"
+  default: "OpenSUSI_LOGO.gds"
+  fallback: "Default.gds"
+  bbox_x_um: 320.0
+  bbox_y_um: 160.0
+  placement_outer_margin_um: 1120.0
+  logo_map: "shuttle/map.yaml"
+
+xy_mark:
+  layer_num: 13
+  layer_datatype: 0
+  bbox_x_um: 160.0
+  bbox_y_um: 110.0
+  placement_x_um: -1120.0
+  placement_y_um: -910.0
+  text_gds: "platform/shuttle/logos/NUMBERS.gds"
+  line_pitch_um: 9.0
+  lines:
+    - "OPENSUSI"
+    - "2027-TEST"
+    - "X{col}-Y{row}"
 
 # Commercial Merge Gate (Plan A: Wix EC -> Cloud Run + Firestore)
 # Phase 1: mode = "mock_pass" (payment-free E2E validation)
