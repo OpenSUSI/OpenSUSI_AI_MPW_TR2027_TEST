@@ -18,9 +18,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ----------------------------------------------------------------------------
-  # Check 1: Path Governance & Schema Pre-Validation
-  # ----------------------------------------------------------------------------
   path-governance:
     runs-on: ubuntu-24.04
     outputs:
@@ -53,9 +50,6 @@ jobs:
         run: |
           python3 platform/scripts/validate.py --project "${{ steps.policy.outputs.project_dir }}" --stage pre
 
-  # ----------------------------------------------------------------------------
-  # Check 2: Commercial Shuttle Slot Entitlement Gate (Phase 1: mock_pass)
-  # ----------------------------------------------------------------------------
   entitlement-check:
     runs-on: ubuntu-24.04
     needs: path-governance
@@ -74,9 +68,6 @@ jobs:
             --project "${{ needs.path-governance.outputs.project_dir }}" \
             --pr-number "${{ github.event.pull_request.number }}"
 
-  # ----------------------------------------------------------------------------
-  # Check 3: Deterministic Non-AI Clean-Room Sign-Off (10 Gates)
-  # ----------------------------------------------------------------------------
   cleanroom-signoff:
     runs-on: ubuntu-24.04
     needs: path-governance
@@ -110,46 +101,58 @@ jobs:
           GCS_JOBS_BUCKET: ${{ vars.GCS_JOBS_BUCKET }}
           GCS_SUBMISSIONS_BUCKET: ${{ vars.GCS_SUBMISSIONS_BUCKET }}
           BATCH_SA: ${{ vars.GCP_BATCH_SERVICE_ACCOUNT }}
+          EDA_IMAGE_OVERRIDE: ${{ vars.EDA_CONTAINER_IMAGE }}
           PROJECT_ID: ${{ needs.path-governance.outputs.project_id }}
           PROJECT_DIR: ${{ needs.path-governance.outputs.project_dir }}
         run: |
           set -euo pipefail
-          EDA_IMAGE="$(python3 -c 'import sys; sys.path.insert(0, "platform/scripts"); from config_loader import load_yaml; c=load_yaml("tools/versions.yaml")["container"]; print(f"{c[\"repository\"]}:{c[\"tag\"]}")')"
           JOB_ID="signoff-${PROJECT_ID//_/-}-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
-          JOB_ID="$(echo "${JOB_ID}" | tr '[:upper:]' '[:lower:]' | cut -c1-63 | sed 's/-$//')"
+          JOB_ID="$(echo "${JOB_ID}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9-]/-/g' | cut -c1-63 | sed 's/-$//')"
           GCS_PREFIX="${GCS_JOBS_BUCKET%/}/${JOB_ID}"
 
           tar -czf /tmp/repo.tar.gz --exclude='.git' --exclude='output' .
           gcloud storage cp /tmp/repo.tar.gz "${GCS_PREFIX}/input/repo.tar.gz"
 
-          cat > /tmp/batch-signoff.json <<EOF
-          {
-            "taskGroups": [{
-              "taskSpec": {
-                "runnables": [{ "container": { "imageUri": "${EDA_IMAGE}" } }],
-                "computeResource": { "cpuMilli": 4000, "memoryMib": 14336, "bootDiskMib": 30720 },
-                "maxRetryCount": 1,
-                "maxRunDuration": "1800s",
-                "environment": {
-                  "variables": {
-                    "FLOW_MODE": "signoff",
-                    "PROJECT_DIR": "${PROJECT_DIR}",
-                    "GCS_INPUT_URI": "${GCS_PREFIX}/input/repo.tar.gz",
-                    "GCS_OUTPUT_URI": "${GCS_PREFIX}/output",
-                    "SUBMISSION_GCS_URI": "${GCS_SUBMISSIONS_BUCKET%/}/tr1um-mpw-2027test/${PROJECT_ID}/${GITHUB_SHA}"
-                  }
-                }
+          python3 - "${GCS_PREFIX}" "${GITHUB_SHA}" <<'PY'
+          import json, os, sys
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_yaml
+
+          gcs_prefix, sha = sys.argv[1], sys.argv[2]
+          c = load_yaml("tools/versions.yaml")["container"]
+          eda_image = os.environ.get("EDA_IMAGE_OVERRIDE") or f"{c['repository']}:{c['tag']}"
+          sub_bucket = os.environ["GCS_SUBMISSIONS_BUCKET"].rstrip("/")
+          pid = os.environ["PROJECT_ID"]
+
+          job = {
+              "taskGroups": [{
+                  "taskSpec": {
+                      "runnables": [{"container": {"imageUri": eda_image}}],
+                      "computeResource": {"cpuMilli": 4000, "memoryMib": 14336, "bootDiskMib": 30720},
+                      "maxRetryCount": 1,
+                      "maxRunDuration": "1800s",
+                      "environment": {
+                          "variables": {
+                              "FLOW_MODE": "signoff",
+                              "PROJECT_DIR": os.environ["PROJECT_DIR"],
+                              "GCS_INPUT_URI": f"{gcs_prefix}/input/repo.tar.gz",
+                              "GCS_OUTPUT_URI": f"{gcs_prefix}/output",
+                              "SUBMISSION_GCS_URI": f"{sub_bucket}/tr1um-mpw-2027test/{pid}/{sha}",
+                          }
+                      },
+                  },
+                  "taskCount": 1,
+                  "parallelism": 1,
+              }],
+              "allocationPolicy": {
+                  "instances": [{"policy": {"machineType": "e2-standard-4", "provisioningModel": "SPOT"}}],
+                  "serviceAccount": {"email": os.environ["BATCH_SA"]},
               },
-              "taskCount": 1,
-              "parallelism": 1
-            }],
-            "allocationPolicy": {
-              "instances": [{ "policy": { "machineType": "e2-standard-4", "provisioningModel": "SPOT" } }],
-              "serviceAccount": { "email": "${BATCH_SA}" }
-            },
-            "logsPolicy": { "destination": "CLOUD_LOGGING" }
+              "logsPolicy": {"destination": "CLOUD_LOGGING"},
           }
-          EOF
+          with open("/tmp/batch-signoff.json", "w", encoding="utf-8") as f:
+              json.dump(job, f, indent=2)
+          PY
 
           gcloud batch jobs submit "${JOB_ID}" \
             --project="${GCP_PROJECT_ID}" \

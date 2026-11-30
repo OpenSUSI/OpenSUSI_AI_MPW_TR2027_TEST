@@ -1,5 +1,5 @@
 # ==============================================================================
-# 03-shuttle-assemble.yml — Assemble Merged Projects into MPW Shuttle GDSII
+# 03-shuttle-assemble.yml — Assemble Merged Projects into 8x8 MPW Shuttle GDSII
 # ==============================================================================
 name: 03-shuttle-assemble
 
@@ -10,10 +10,11 @@ on:
       - "designs/**"
       - "shuttle/allocation.yaml"
       - "shuttle/shuttle.yaml"
+      - "shuttle/map.yaml"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
 
 jobs:
@@ -55,51 +56,95 @@ jobs:
         if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
         uses: google-github-actions/setup-gcloud@v2
 
-      - name: Run Shuttle Assembly on GCP Cloud Batch
+      - name: Run Shuttle Assembly on GCP Cloud Batch & Update Views
         if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
         env:
+          GH_TOKEN: ${{ github.token }}
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
           GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
           GCS_JOBS_BUCKET: ${{ vars.GCS_JOBS_BUCKET }}
           GCS_SUBMISSIONS_BUCKET: ${{ vars.GCS_SUBMISSIONS_BUCKET }}
           BATCH_SA: ${{ vars.GCP_BATCH_SERVICE_ACCOUNT }}
+          EDA_IMAGE_OVERRIDE: ${{ vars.EDA_CONTAINER_IMAGE }}
         run: |
           set -euo pipefail
-          EDA_IMAGE="$(python3 -c 'import sys; sys.path.insert(0, "platform/scripts"); from config_loader import load_yaml; c=load_yaml("tools/versions.yaml")["container"]; print(f"{c[\"repository\"]}:{c[\"tag\"]}")')"
           JOB_ID="shuttle-tr1um-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
           GCS_PREFIX="${GCS_JOBS_BUCKET%/}/${JOB_ID}"
+          GCS_OUT="${GCS_SUBMISSIONS_BUCKET%/}/tr1um-mpw-2027test/shuttle/${GITHUB_SHA}"
 
           tar -czf /tmp/repo.tar.gz --exclude='.git' --exclude='output' .
           gcloud storage cp /tmp/repo.tar.gz "${GCS_PREFIX}/input/repo.tar.gz"
 
-          cat > /tmp/batch-shuttle.json <<EOF
-          {
-            "taskGroups": [{
-              "taskSpec": {
-                "runnables": [{ "container": { "imageUri": "${EDA_IMAGE}" } }],
-                "computeResource": { "cpuMilli": 4000, "memoryMib": 14336, "bootDiskMib": 30720 },
-                "maxRetryCount": 1,
-                "maxRunDuration": "3600s",
-                "environment": {
-                  "variables": {
-                    "FLOW_MODE": "shuttle-assemble",
-                    "GCS_INPUT_URI": "${GCS_PREFIX}/input/repo.tar.gz",
-                    "GCS_OUTPUT_URI": "${GCS_SUBMISSIONS_BUCKET%/}/tr1um-mpw-2027test/shuttle/${GITHUB_SHA}"
-                  }
-                }
+          python3 - "${GCS_PREFIX}" "${GCS_OUT}" <<'PY'
+          import json, os, sys
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_yaml
+
+          gcs_prefix, gcs_out = sys.argv[1], sys.argv[2]
+          c = load_yaml("tools/versions.yaml")["container"]
+          eda_image = os.environ.get("EDA_IMAGE_OVERRIDE") or f"{c['repository']}:{c['tag']}"
+
+          job = {
+              "taskGroups": [{
+                  "taskSpec": {
+                      "runnables": [{"container": {"imageUri": eda_image}}],
+                      "computeResource": {"cpuMilli": 4000, "memoryMib": 14336, "bootDiskMib": 30720},
+                      "maxRetryCount": 1,
+                      "maxRunDuration": "3600s",
+                      "environment": {
+                          "variables": {
+                              "FLOW_MODE": "shuttle-assemble",
+                              "GCS_INPUT_URI": f"{gcs_prefix}/input/repo.tar.gz",
+                              "GCS_OUTPUT_URI": gcs_out,
+                          }
+                      },
+                  },
+                  "taskCount": 1,
+                  "parallelism": 1,
+              }],
+              "allocationPolicy": {
+                  "instances": [{"policy": {"machineType": "e2-standard-4", "provisioningModel": "SPOT"}}],
+                  "serviceAccount": {"email": os.environ["BATCH_SA"]},
               },
-              "taskCount": 1,
-              "parallelism": 1
-            }],
-            "allocationPolicy": {
-              "instances": [{ "policy": { "machineType": "e2-standard-4", "provisioningModel": "SPOT" } }],
-              "serviceAccount": { "email": "${BATCH_SA}" }
-            },
-            "logsPolicy": { "destination": "CLOUD_LOGGING" }
+              "logsPolicy": {"destination": "CLOUD_LOGGING"},
           }
-          EOF
+          with open("/tmp/batch-shuttle.json", "w", encoding="utf-8") as f:
+              json.dump(job, f, indent=2)
+          PY
 
           gcloud batch jobs submit "${JOB_ID}" \
             --project="${GCP_PROJECT_ID}" \
             --location="${GCP_REGION}" \
             --config=/tmp/batch-shuttle.json
+
+          while true; do
+            STATE="$(gcloud batch jobs describe "${JOB_ID}" --project="${GCP_PROJECT_ID}" --location="${GCP_REGION}" --format='value(status.state)')"
+            echo "  Shuttle Batch State: ${STATE}"
+            [[ "${STATE}" == "SUCCEEDED" ]] && break
+            [[ "${STATE}" == "FAILED" ]] && exit 1
+            sleep 15
+          done
+
+          gcloud storage cp "${GCS_OUT}/shuttle/manifest.json" shuttle/manifest.json || true
+          gcloud storage cp "${GCS_OUT}/USERS.md" USERS.md || true
+          gcloud storage cp "${GCS_OUT}/USERS.svg" USERS.svg || true
+          mkdir -p output/shuttle
+          gcloud storage cp "${GCS_OUT}/output/shuttle/ALL_GDSII_MDP.gds" output/shuttle/ALL_GDSII_MDP.gds || true
+
+          git config user.name "opensusi-bot"
+          git config user.email "bot@opensusi.org"
+          git add shuttle/manifest.json USERS.md USERS.svg
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(shuttle): update 8x8 layout views [skip ci]"
+            git push origin HEAD:main
+          fi
+
+          if [[ -s output/shuttle/ALL_GDSII_MDP.gds ]]; then
+            if gh release view aggregate-current >/dev/null 2>&1; then
+              gh release upload aggregate-current output/shuttle/ALL_GDSII_MDP.gds --clobber
+            else
+              gh release create aggregate-current output/shuttle/ALL_GDSII_MDP.gds \
+                --target main --title "Current Aggregate GDS (8x8 TR-1um)" \
+                --notes "Automatically assembled 8x8 TR-1um MPW shuttle GDSII." --latest
+            fi
+          fi

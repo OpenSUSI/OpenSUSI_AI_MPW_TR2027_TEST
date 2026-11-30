@@ -12,7 +12,7 @@ container:
 
 ai:
   provider: "vertex-ai"
-  gemini_cli_version: "0.1.x"
+  gemini_cli_version: "0.71.1"
   default_model: "gemini-2.5-pro"
   max_turns: 40
   max_run_duration: "2700s"
@@ -22,7 +22,7 @@ eda_tools:
   yosys: "0.68"
   openroad: "v2.0"
   klayout: "0.30.13"
-  ngspice: "43"
+  ngspice: "45.2"
 
 pdk:
   name: "tr1um"
