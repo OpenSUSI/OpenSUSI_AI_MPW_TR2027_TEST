@@ -189,15 +189,19 @@ jobs:
           gcloud storage cp /tmp/repo.tar.gz "${GCS_PREFIX}/input/repo.tar.gz"
 
           python3 - "${GCS_PREFIX}" "${JOB_ID}" <<'PY'
-          import json, os, re, sys
+          import json, os, re, subprocess, sys
+          from pathlib import Path
           sys.path.insert(0, "platform/scripts")
           from config_loader import load_yaml
 
           gcs_prefix = sys.argv[1]
-          manifest = load_yaml("tools/versions.yaml")
+          # Always read platform tool/model versions from origin/main (never stale PR branches)
+          main_ver = subprocess.check_output(["git", "show", "origin/main:tools/versions.yaml"], text=True)
+          Path("/tmp/main_versions.yaml").write_text(main_ver, encoding="utf-8")
+          manifest = load_yaml("/tmp/main_versions.yaml")
           c = manifest["container"]
           eda_image = os.environ.get("EDA_IMAGE_OVERRIDE") or f"{c['repository']}:{c['tag']}"
-          gemini_model = manifest["ai"]["default_model"]
+          gemini_model = os.environ.get("GEMINI_MODEL_OVERRIDE") or manifest["ai"]["default_model"]
           actor_label = re.sub(r"[^a-z0-9_-]", "-", os.environ["GITHUB_ACTOR_NAME"].lower())[:60]
           proj_label = re.sub(r"[^a-z0-9_-]", "-", os.environ["PROJECT_ID"].lower())[:60]
 
