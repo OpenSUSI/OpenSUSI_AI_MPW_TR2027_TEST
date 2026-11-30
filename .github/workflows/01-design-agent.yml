@@ -24,7 +24,8 @@ jobs:
   design-agent:
     runs-on: ubuntu-24.04
     if: >-
-      (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
+      (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
+      (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'approved' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
       (github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/gemini'))
 
     steps:
@@ -99,7 +100,7 @@ jobs:
               --issue-number "${ISSUE_NUM}" \
               --github-user "${ISSUE_USER}" \
               --issue-body-file /tmp/issue_body.md \
-              --force \
+              --dry-run \
               --output-json /tmp/project_meta.json
 
             PROJECT_ID="$(python3 -c 'import json; print(json.load(open("/tmp/project_meta.json"))["project_id"])')"
@@ -261,9 +262,13 @@ jobs:
           gcloud storage cp "${GCS_PREFIX}/output/output/${PROJECT_ID}/logs/gemini_agent.log" /tmp/ai_logs/gemini_agent.log || true
           gcloud storage cp "${GCS_PREFIX}/output/output/${PROJECT_ID}/reports/ai_usage.json" /tmp/ai_logs/ai_usage.json || true
 
-          if [[ "${STATE}" != "SUCCEEDED" && -f /tmp/ai_logs/gemini_agent.log ]]; then
-            echo "=== Tail of gemini_agent.log ==="
-            tail -n 60 /tmp/ai_logs/gemini_agent.log || true
+          if [[ "${STATE}" != "SUCCEEDED" ]]; then
+            echo "=== Cloud Batch statusEvents ==="
+            gcloud batch jobs describe "${JOB_ID}" --project="${GCP_PROJECT_ID}" --location="${GCP_REGION}" --format='yaml(status.statusEvents)' || true
+            if [[ -f /tmp/ai_logs/gemini_agent.log ]]; then
+              echo "=== Tail of gemini_agent.log ==="
+              tail -n 60 /tmp/ai_logs/gemini_agent.log || true
+            fi
           fi
 
           echo "job_id=${JOB_ID}" >> "$GITHUB_OUTPUT"
