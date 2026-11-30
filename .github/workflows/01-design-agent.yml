@@ -92,7 +92,8 @@ jobs:
             BRANCH="$(gh pr view "${ISSUE_NUM}" --json headRefName --jq '.headRefName')"
             git fetch origin "${BRANCH}"
             git checkout -B "${BRANCH}" "origin/${BRANCH}"
-            PROJECT_ID="$(python3 platform/scripts/check_pr_policy.py --base origin/main --head HEAD --output-json /tmp/pr_pol.json && python3 -c 'import json; print(json.load(open("/tmp/pr_pol.json"))["project_id"])')"
+            python3 platform/scripts/check_pr_policy.py --base origin/main --head HEAD --output-json /tmp/pr_pol.json
+            PROJECT_ID="$(python3 -c 'import json; print(json.load(open("/tmp/pr_pol.json"))["project_id"])')"
             PROJECT_DIR="designs/${PROJECT_ID}"
           else
             printf '%s\n' "${ISSUE_BODY}" > /tmp/issue_body.md
