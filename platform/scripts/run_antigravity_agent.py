@@ -249,7 +249,7 @@ def run_via_python_sse(
     agent_log_path: Path,
     timeout_sec: int,
 ) -> tuple[int, str, dict[str, Any]]:
-    """Fallback pure-Python SSE streaming against POST /v1beta/interactions?alt=sse."""
+    """Stream Antigravity Agent directly via POST /v1beta/interactions?alt=sse."""
     url = f"{base_url}/v1beta/interactions?alt=sse"
     headers = {
         "x-goog-api-key": api_key,
@@ -263,34 +263,53 @@ def run_via_python_sse(
     text_chunks: list[str] = []
     meta: dict[str, Any] = {}
     status = "unknown"
+    read_timeout = min(timeout_sec, 660)
 
-    with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
-        for raw_line in resp:
-            line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
-            if not line.startswith("data:"):
-                continue
-            body = line[5:].strip()
-            if not body or body == "[DONE]":
-                continue
-            try:
-                ev = json.loads(body)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(ev.get("interaction"), dict):
-                inter = ev["interaction"]
-                if inter.get("id"):
-                    meta["interaction_id"] = inter["id"]
-                if inter.get("status"):
-                    status = str(inter["status"])
-                    meta["status"] = status
-                if inter.get("usage"):
-                    meta["usage"] = inter["usage"]
-            delta = ev.get("delta")
-            if isinstance(delta, dict) and delta.get("type") == "text" and delta.get("text"):
-                t = str(delta["text"])
-                sys.stdout.write(t)
-                sys.stdout.flush()
-                text_chunks.append(t)
+    try:
+        with urllib.request.urlopen(req, timeout=read_timeout) as resp:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                if not line.startswith("data:"):
+                    continue
+                body = line[5:].strip()
+                if not body or body == "[DONE]":
+                    continue
+                try:
+                    ev = json.loads(body)
+                except json.JSONDecodeError:
+                    continue
+
+                ev_type = ev.get("event_type") or ev.get("type") or ""
+                if ev_type and ev_type not in ("content.delta",):
+                    ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+                    print(f"\n[{ts}Z] SSE {ev_type}", flush=True)
+
+                if isinstance(ev.get("interaction"), dict):
+                    inter = ev["interaction"]
+                    if inter.get("id"):
+                        meta["interaction_id"] = inter["id"]
+                    if inter.get("status"):
+                        status = str(inter["status"])
+                        meta["status"] = status
+                    if inter.get("usage"):
+                        meta["usage"] = inter["usage"]
+                    if inter.get("error"):
+                        meta["error"] = inter["error"]
+
+                delta = ev.get("delta")
+                if isinstance(delta, dict):
+                    dtype = delta.get("type", "")
+                    if dtype == "text" and delta.get("text"):
+                        t = str(delta["text"])
+                        sys.stdout.write(t)
+                        sys.stdout.flush()
+                        text_chunks.append(t)
+                    elif dtype in ("function_call", "code_execution_call", "tool_call"):
+                        name = delta.get("name") or dtype
+                        print(f"\n  -> tool: {name}", flush=True)
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code} POST {url}: {err_body}") from exc
 
     sys.stdout.write("\n")
     sys.stdout.flush()
@@ -409,20 +428,15 @@ def main() -> None:
             tail = worker_log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
             raise RuntimeError(f"Self-hosted worker exited prematurely (rc={worker_proc.returncode}):\n{tail}")
 
-        # 3. Stream Antigravity Agent interaction via official gemini-api CLI (or Python SSE)
+        # 3. Stream Antigravity Agent interaction directly over Interactions API SSE
         print("=== [3/4] Running Antigravity Agent (Live SSE Stream) ===", flush=True)
         print(f"  Agent          : {agent_id}", flush=True)
         print(f"  Model          : {model_id}", flush=True)
         print(f"  Token Budget   : {max_tokens}", flush=True)
         interaction_payload["environment"] = env_id
 
-        gapi_bin, tmp_gapi_dir = resolve_gemini_api_bin(args.gemini_api_bin, args.docker_image or None)
-        if gapi_bin:
-            print(f"  Client         : {gapi_bin} agent run (SSE)", flush=True)
-            rc, _, meta = run_via_gemini_api_cli(gapi_bin, api_key, interaction_payload, agent_log_path, args.timeout_sec)
-        else:
-            print("  Client         : Python urllib SSE fallback", flush=True)
-            rc, _, meta = run_via_python_sse(base, api_key, interaction_payload, agent_log_path, args.timeout_sec)
+        print("  Client         : Direct Interactions API SSE (POST /v1beta/interactions?alt=sse)", flush=True)
+        rc, _, meta = run_via_python_sse(base, api_key, interaction_payload, agent_log_path, args.timeout_sec)
 
         finished_at = datetime.now(timezone.utc).isoformat()
         usage_record = {
