@@ -1,16 +1,19 @@
 ---
 name: pdk-tr1um
-description: Physical, padframe, standard-cell, and routing constraints for the OpenSUSI TR-1um 1.0 um 2-Metal 5.0 V CMOS PDK.
+description: Physical, padframe, standard-cell, and routing constraints for the OpenSUSI TR-1um 1.0 um 2-Metal 5.0 V CMOS PDK (tr1um_os_sc_11t).
 tool: pdk-tr1um
-tool_version: "2ff6673"
+tool_version: "9fcd1c8"
 ---
 
 # OpenSUSI TR-1um PDK Skill
 
 ## Technology Summary (`platform/pdk/profiles/tr1um.yaml`)
+- **Upstream PDK**: `H-Ojiro/TR-1um` (`c4004-stdcells` branch, `libs.ref/` + `libs.tech/`).
+- **Standard Cell Library**: `tr1um_os_sc_11t` — ALL standard cell names carry the **`tr1um_os_sc_11t__`** prefix (e.g., `tr1um_os_sc_11t__BUF_X2`, `tr1um_os_sc_11t__DFFRB`, `tr1um_os_sc_11t__MUXDFFRB`, `tr1um_os_sc_11t__TAP2`, `tr1um_os_sc_11t__FILL3`, `tr1um_os_sc_11t__FILL2`).
+- **SDC driving cell rule**: Always write `set_driving_cell -lib_cell tr1um_os_sc_11t__BUF_X2 -pin Y $all_inputs_no_clk` in `constraints/timing.sdc` (do NOT use unprefixed `BUF_X2`).
 - **Process**: 1.0 um CMOS, **2 routing metals (`METAL1`, `METAL2`)**, **5.0 V** nominal VDD.
 - **Die size**: `2500 um x 2500 um` (centered at `(0,0)`, bbox `(-1250, -1250)` to `(1250, 1250)`).
-- **Core area**: `1840 um x 1840 um`, `11 rows x 3 segments` (`4` vertical `TAP2` power columns), `5.4 um` site width, `3,575` usable logic sites total.
+- **Core area**: `1840 um x 1840 um`, `11 rows x 3 segments` (`4` vertical `tr1um_os_sc_11t__TAP2` power columns), `5.4 um` site width, `3,575` usable logic sites total.
 - **Top cell naming rule**: Must start with `tr_1um_` (e.g., `tr_1um_<project_id>`).
 
 ## Padframe (`OSS_FRAME_GIO` — 16 Pads Total)

@@ -66,6 +66,7 @@ def main() -> None:
     parser.add_argument("--github-user", required=True)
     parser.add_argument("--issue-body-file", required=True)
     parser.add_argument("--force", action="store_true", help="Allow updating existing scaffold metadata")
+    parser.add_argument("--dry-run", action="store_true", help="Parse and emit metadata JSON without writing project files")
     parser.add_argument("--output-json", default="", help="Optional path to emit parsed metadata JSON")
     args = parser.parse_args()
 
@@ -92,6 +93,26 @@ def main() -> None:
         clk_mhz = 10.0
     clk_period_ns = round(1000.0 / clk_mhz, 2)
 
+    pdk_name = shuttle["pdk"]["name"]
+    pdk_profile = shuttle["pdk"]["profile"]
+    top_cell = f"tr_1um_{project_id}"
+    title = parsed["title"].replace('"', "'")
+
+    meta = {
+        "project_id": project_id,
+        "project_dir": f"designs/{project_id}",
+        "branch_name": f"design/issue-{args.issue_number}-{project_id}",
+        "top_module": top_module,
+        "top_cell": top_cell,
+        "clock_mhz": clk_mhz,
+        "clock_period_ns": clk_period_ns,
+    }
+    if args.dry_run:
+        if args.output_json:
+            Path(args.output_json).write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(meta, indent=2))
+        return
+
     pdir = root / "designs" / project_id
     if pdir.exists() and not args.force:
         print(f"ERROR: Project directory already exists: designs/{project_id}", file=sys.stderr)
@@ -99,11 +120,6 @@ def main() -> None:
 
     for sub in ("docs", "rtl", "constraints", "verification/testbench", "reports"):
         (pdir / sub).mkdir(parents=True, exist_ok=True)
-
-    pdk_name = shuttle["pdk"]["name"]
-    pdk_profile = shuttle["pdk"]["profile"]
-    top_cell = f"tr_1um_{project_id}"
-    title = parsed["title"].replace('"', "'")
 
     design_yaml = f"""# ==============================================================================
 # Project Design Manifest — designs/{project_id}/design.yaml

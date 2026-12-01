@@ -220,6 +220,18 @@ def export_shell_vars(root: Path, project: str | Path | None = None) -> str:
 
     rtl_files_resolved = [str(pdir / f) for f in d_des.get("rtl_files", [])]
 
+    src_lib_rel = p_views.get("liberty", "")
+    src_cells_lef_rel = p_views.get("cells_lef", "")
+    pdk_views_dir = out_dir / "work" / "pdk_views"
+    if src_cells_lef_rel:
+        derived_lib = str(pdk_views_dir / Path(src_lib_rel).name) if src_lib_rel else ""
+        derived_grt = str(pdk_views_dir / f"{Path(src_cells_lef_rel).stem}_grt_m1.lef")
+        derived_drt = str(pdk_views_dir / f"{Path(src_cells_lef_rel).stem}_m2only.lef")
+    else:
+        derived_lib = str(root / src_lib_rel) if src_lib_rel else ""
+        derived_grt = str(root / p_views.get("grt_cells_lef", ""))
+        derived_drt = str(root / p_views.get("drt_cells_lef", ""))
+
     kv = {
         "REPO_ROOT": str(root),
         "PROJECT_ID": pdir.name,
@@ -250,10 +262,12 @@ def export_shell_vars(root: Path, project: str | Path | None = None) -> str:
         "PDK_DIE_HEIGHT_UM": str(p_geom.get("die_height_um", 2500.0)),
         "PDK_CORE_MARGIN_UM": str(p_geom.get("core_margin_um", 10.0)),
         "PDK_SITE_NAME": str(p_geom.get("site_name", "TR1UM")),
-        "PDK_LIBERTY": str(root / p_views.get("liberty", "")),
+        "PDK_LIBERTY_SRC": str(root / src_lib_rel) if src_lib_rel else "",
+        "PDK_CELLS_LEF_SRC": str(root / src_cells_lef_rel) if src_cells_lef_rel else "",
+        "PDK_LIBERTY": derived_lib,
         "PDK_TECH_LEF": str(root / p_views.get("tech_lef", "")),
-        "PDK_GRT_CELLS_LEF": str(root / p_views.get("grt_cells_lef", "")),
-        "PDK_DRT_CELLS_LEF": str(root / p_views.get("drt_cells_lef", "")),
+        "PDK_GRT_CELLS_LEF": derived_grt,
+        "PDK_DRT_CELLS_LEF": derived_drt,
         "PDK_STDCELL_GDS": str(root / p_views.get("stdcell_gds", "")),
         "PDK_DFFE_MAP": str(root / p_views["dffe_map"]) if p_views.get("dffe_map") else "",
         "PDK_PRIMITIVES_V": str(root / p_views["primitives_v"]) if p_views.get("primitives_v") else "",
@@ -265,7 +279,7 @@ def export_shell_vars(root: Path, project: str | Path | None = None) -> str:
         "PDK_MDP_DECK": str(root / p_sig["mdp_deck"]) if p_sig.get("mdp_deck") else "",
         "PDK_IP62_DECK": str(root / p_sig["ip62_deck"]) if p_sig.get("ip62_deck") else "",
         "PDK_DONT_USE_CELLS": " ".join(str(x) for x in p_syn.get("dont_use_cells", [])),
-        "PDK_BUFFER_CELL": str(p_syn.get("buffer_cell", "BUF_X2")),
+        "PDK_BUFFER_CELL": str(p_syn.get("buffer_cell", "tr1um_os_sc_11t__BUF_X2")),
         "PDK_BUFFER_IN_PIN": str(p_syn.get("buffer_in_pin", "A")),
         "PDK_BUFFER_OUT_PIN": str(p_syn.get("buffer_out_pin", "Y")),
         "PDK_TIE_HI_CELL": str(p_syn.get("tie_hi_cell", "")),

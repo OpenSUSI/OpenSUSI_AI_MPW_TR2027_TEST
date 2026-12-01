@@ -1,6 +1,14 @@
 # ==============================================================================
-# 01-design-agent.yml — Issue / /gemini Comment -> Branch -> GCP Gemini -> PR
+# 01-design-agent.yml — Issue / /agy / /gemini -> Branch -> Antigravity Agent -> PR
 # OpenSUSI/TR-1um_MPW_2027TEST (Aggregation-Site-First E2E Workflow)
+#
+# Execution Backends (auto-selected):
+#   1. Primary : Google Antigravity Agent (`antigravity-preview-09-2026`) +
+#                Self-Hosted Environment (`mode: "self_hosted"`) running inside
+#                zero-secret `opensusi-eda:v0.3.0` Docker container on this runner.
+#                Enabled when `secrets.GEMINI_API_KEY` is configured.
+#   2. Fallback: Legacy GCP Cloud Batch + Vertex AI `@google/gemini-cli`.
+#                Used when `secrets.GEMINI_API_KEY` is unset and GCP WIF is set.
 # ==============================================================================
 name: 01-design-agent
 
@@ -14,6 +22,7 @@ permissions:
   contents: write
   issues: write
   pull-requests: write
+  packages: read
   id-token: write
 
 concurrency:
@@ -24,8 +33,9 @@ jobs:
   design-agent:
     runs-on: ubuntu-24.04
     if: >-
-      (github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
-      (github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/gemini'))
+      (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
+      (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'approved' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
+      (github.event_name == 'issue_comment' && (startsWith(github.event.comment.body, '/agy') || startsWith(github.event.comment.body, '/gemini')))
 
     steps:
       - name: Checkout main (with TR-1um PDK submodule)
@@ -40,11 +50,14 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Check Participant Authorization Gate
+      - name: Check Participant Authorization Gate & Select AI Harness
         id: authz
         env:
           ACTOR: ${{ github.actor }}
           LABELS_JSON: ${{ toJson(github.event.issue.labels.*.name) }}
+          HAS_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          HAS_GCP_WIF: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+          AI_HARNESS_OVERRIDE: ${{ vars.AI_HARNESS }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os, sys
@@ -57,7 +70,21 @@ jobs:
           allowed_users = {p["github_user"] for p in data.get("participants", []) if isinstance(p, dict)}
 
           approved = (actor in allowed_users) or ("approved" in labels)
+          has_key = os.environ.get("HAS_GEMINI_API_KEY", "").lower() == "true"
+          has_wif = os.environ.get("HAS_GCP_WIF", "").lower() == "true"
+          override = os.environ.get("AI_HARNESS_OVERRIDE", "").strip().lower()
+
+          if override == "gemini-cli-batch" and has_wif:
+              harness = "gemini-cli-batch"
+          elif has_key:
+              harness = "antigravity"
+          elif has_wif:
+              harness = "gemini-cli-batch"
+          else:
+              harness = "none"
+
           print(f"approved={'true' if approved else 'false'}")
+          print(f"harness={harness}")
           PY
 
       - name: Request Maintainer Approval if Unauthorized
@@ -69,11 +96,11 @@ jobs:
           cat > /tmp/msg.md <<EOF
           ⏳ Thanks for submitting your chip design! Your GitHub account (\`@${{ github.actor }}\`) is not yet listed in \`shuttle/participants.yaml\`.
 
-          A maintainer will review and add the \`approved\` label to launch the remote GCP Gemini design job.
+          A maintainer will review and add the \`approved\` label to launch the AI chip design job.
           EOF
           gh issue comment "${ISSUE_NUM}" --body-file /tmp/msg.md
 
-      - name: Resolve or Scaffold Design Branch (Supports Issues & PR /gemini Comments)
+      - name: Resolve or Scaffold Design Branch (Supports Issues & PR Comments)
         if: steps.authz.outputs.approved == 'true'
         id: scaffold
         env:
@@ -91,7 +118,10 @@ jobs:
             BRANCH="$(gh pr view "${ISSUE_NUM}" --json headRefName --jq '.headRefName')"
             git fetch origin "${BRANCH}"
             git checkout -B "${BRANCH}" "origin/${BRANCH}"
-            PROJECT_ID="$(python3 platform/scripts/check_pr_policy.py --base origin/main --head HEAD --output-json /tmp/pr_pol.json && python3 -c 'import json; print(json.load(open("/tmp/pr_pol.json"))["project_id"])')"
+            git submodule sync --recursive
+            git submodule update --init --recursive
+            python3 platform/scripts/check_pr_policy.py --base origin/main --head HEAD --output-json /tmp/pr_pol.json
+            PROJECT_ID="$(python3 -c 'import json; print(json.load(open("/tmp/pr_pol.json"))["project_id"])')"
             PROJECT_DIR="designs/${PROJECT_ID}"
           else
             printf '%s\n' "${ISSUE_BODY}" > /tmp/issue_body.md
@@ -99,7 +129,7 @@ jobs:
               --issue-number "${ISSUE_NUM}" \
               --github-user "${ISSUE_USER}" \
               --issue-body-file /tmp/issue_body.md \
-              --force \
+              --dry-run \
               --output-json /tmp/project_meta.json
 
             PROJECT_ID="$(python3 -c 'import json; print(json.load(open("/tmp/project_meta.json"))["project_id"])')"
@@ -136,35 +166,132 @@ jobs:
           ISSUE_NUM: ${{ github.event.issue.number }}
           BRANCH: ${{ steps.scaffold.outputs.branch }}
           PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
+          HARNESS: ${{ steps.authz.outputs.harness }}
         run: |
-          if [[ -z "${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}" ]]; then
-            cat > /tmp/msg.md <<EOF
-          ✅ Branch \`${BRANCH}\` and scaffold \`${PROJECT_DIR}/\` are ready.
-
-          ⚠️ **GCP WIF is not configured yet.** Set repository variables \`GCP_WORKLOAD_IDENTITY_PROVIDER\`, \`GCP_SERVICE_ACCOUNT\`, \`GCP_BATCH_SERVICE_ACCOUNT\`, \`GCP_PROJECT_ID\`, \`GCS_JOBS_BUCKET\`, and \`EDA_CONTAINER_IMAGE\` to enable remote GCP Gemini execution.
-          EOF
-          else
+          if [[ "${HARNESS}" == "antigravity" ]]; then
             cat > /tmp/msg.md <<EOF
           🚀 Design branch \`${BRANCH}\` ready (\`${PROJECT_DIR}/\`).
 
-          Launching remote **Gemini on GCP Cloud Batch** with pinned \`tools/versions.yaml\` & \`.gemini/skills/\`...
+          Launching **Google Antigravity Agent** (\`self_hosted\` zero-secret EDA sandbox) with pinned \`tools/versions.yaml\`, \`AGENTS.md\`, and \`.agents/skills/\`...
+          EOF
+          elif [[ "${HARNESS}" == "gemini-cli-batch" ]]; then
+            cat > /tmp/msg.md <<EOF
+          🚀 Design branch \`${BRANCH}\` ready (\`${PROJECT_DIR}/\`).
+
+          Launching remote **Gemini CLI on GCP Cloud Batch** (legacy fallback) with pinned \`tools/versions.yaml\`...
+          EOF
+          else
+            cat > /tmp/msg.md <<EOF
+          ✅ Branch \`${BRANCH}\` and scaffold \`${PROJECT_DIR}/\` are ready.
+
+          ⚠️ **No AI harness configured yet.** Add repository secret \`GEMINI_API_KEY\` (recommended, for **Antigravity Agent**) or configure GCP WIF variables for Cloud Batch fallback.
           EOF
           fi
           gh issue comment "${ISSUE_NUM}" --body-file /tmp/msg.md
 
+      # ========================================================================
+      # Backend 1 (Primary): Google Antigravity Agent + Self-Hosted EDA Container
+      # ========================================================================
+      - name: Authenticate to GCP Artifact Registry (if WIF configured)
+        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.harness == 'antigravity' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK for Artifact Registry Pull
+        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.harness == 'antigravity' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Run Google Antigravity Agent (Zero-Secret Self-Hosted EDA Container)
+        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.harness == 'antigravity'
+        id: agy_job
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
+          HAS_GCP_WIF: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+          EDA_IMAGE_OVERRIDE: ${{ vars.AGY_EDA_CONTAINER_IMAGE || vars.EDA_CONTAINER_IMAGE }}
+          AGY_MODEL_OVERRIDE: ${{ vars.AGY_MODEL }}
+          PROJECT_ID: ${{ steps.scaffold.outputs.project_id }}
+          PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          USER_INSTRUCTION: ${{ github.event_name == 'issue_comment' && github.event.comment.body || 'Implement the chip design from docs/design-spec.md and achieve PASS across all 10 sign-off gates.' }}
+        run: |
+          set -euo pipefail
+          JOB_ID="agy-${PROJECT_ID//_/-}-i${ISSUE_NUM}-${GITHUB_RUN_NUMBER}"
+
+          # Resolve pinned container & model from origin/main (never stale PR branch)
+          git show origin/main:tools/versions.yaml > /tmp/main_versions.yaml
+          EDA_IMAGE="$(python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_yaml
+          m = load_yaml("/tmp/main_versions.yaml")
+          c = m["container"]
+          print(os.environ.get("EDA_IMAGE_OVERRIDE") or f"{c['repository']}:{c['tag']}")
+          PY
+          )"
+          AGY_MODEL="$(python3 - <<'PY'
+          import os, sys
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_yaml
+          m = load_yaml("/tmp/main_versions.yaml")
+          print(os.environ.get("AGY_MODEL_OVERRIDE") or m["ai"].get("antigravity_model", "gemini-4-hydrogen"))
+          PY
+          )"
+
+          if [[ "${EDA_IMAGE}" == *pkg.dev/* ]]; then
+            gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+          elif [[ "${EDA_IMAGE}" == ghcr.io/* ]]; then
+            echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          fi
+          docker pull "${EDA_IMAGE}"
+
+          # Ensure latest orchestrator script from origin/main is available even on older PR branches
+          git show origin/main:platform/scripts/run_antigravity_agent.py > /tmp/run_antigravity_agent.py
+
+          AGY_RC=0
+          python3 /tmp/run_antigravity_agent.py \
+            --project "${PROJECT_DIR}" \
+            --docker-image "${EDA_IMAGE}" \
+            --model "${AGY_MODEL}" \
+            --instruction "${USER_INSTRUCTION}" || AGY_RC=$?
+
+          echo "=== Running Final Deterministic 10-Gate Sign-Off Verification ==="
+          SIGNOFF_RC=0
+          docker run --rm \
+            -v "${PWD}:/work" \
+            -w /work \
+            -e FLOW_MODE=signoff \
+            -e PROJECT_DIR="${PROJECT_DIR}" \
+            "${EDA_IMAGE}" || SIGNOFF_RC=$?
+
+          STATE="SUCCEEDED"
+          if [[ "${SIGNOFF_RC}" -ne 0 ]]; then
+            STATE="FAILED"
+          fi
+
+          echo "job_id=${JOB_ID}" >> "$GITHUB_OUTPUT"
+          echo "state=${STATE}" >> "$GITHUB_OUTPUT"
+          echo "harness_label=Antigravity Agent (${AGY_MODEL})" >> "$GITHUB_OUTPUT"
+
+      # ========================================================================
+      # Backend 2 (Fallback): Legacy GCP Cloud Batch + Vertex AI gemini-cli
+      # ========================================================================
       - name: Authenticate to Google Cloud (WIF Keyless OIDC)
-        if: steps.authz.outputs.approved == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.harness == 'gemini-cli-batch'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - name: Setup Cloud SDK
-        if: steps.authz.outputs.approved == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.harness == 'gemini-cli-batch'
         uses: google-github-actions/setup-gcloud@v2
 
       - name: Submit & Wait for GCP Cloud Batch Remote Gemini Job
-        if: steps.authz.outputs.approved == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.harness == 'gemini-cli-batch'
         id: gcp_job
         env:
           GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -187,15 +314,19 @@ jobs:
           gcloud storage cp /tmp/repo.tar.gz "${GCS_PREFIX}/input/repo.tar.gz"
 
           python3 - "${GCS_PREFIX}" "${JOB_ID}" <<'PY'
-          import json, os, re, sys
+          import json, os, re, subprocess, sys
+          from pathlib import Path
           sys.path.insert(0, "platform/scripts")
           from config_loader import load_yaml
 
           gcs_prefix = sys.argv[1]
-          manifest = load_yaml("tools/versions.yaml")
+          main_ver = subprocess.check_output(["git", "show", "origin/main:tools/versions.yaml"], text=True)
+          Path("/tmp/main_versions.yaml").write_text(main_ver, encoding="utf-8")
+          manifest = load_yaml("/tmp/main_versions.yaml")
           c = manifest["container"]
-          eda_image = os.environ.get("EDA_IMAGE_OVERRIDE") or f"{c['repository']}:{c['tag']}"
-          gemini_model = manifest["ai"]["default_model"]
+          ar_repo = c.get("artifact_registry") or c["repository"]
+          eda_image = os.environ.get("EDA_IMAGE_OVERRIDE") or f"{ar_repo}:{c['tag']}"
+          gemini_model = os.environ.get("GEMINI_MODEL_OVERRIDE") or manifest["ai"]["default_model"]
           actor_label = re.sub(r"[^a-z0-9_-]", "-", os.environ["GITHUB_ACTOR_NAME"].lower())[:60]
           proj_label = re.sub(r"[^a-z0-9_-]", "-", os.environ["PROJECT_ID"].lower())[:60]
 
@@ -246,7 +377,7 @@ jobs:
             --config=/tmp/batch-job.json
 
           echo "Waiting for Cloud Batch job ${JOB_ID}..."
-          while true; do
+          while true:
             STATE="$(gcloud batch jobs describe "${JOB_ID}" --project="${GCP_PROJECT_ID}" --location="${GCP_REGION}" --format='value(status.state)')"
             echo "  State: ${STATE}"
             if [[ "${STATE}" == "SUCCEEDED" || "${STATE}" == "FAILED" ]]; then
@@ -255,22 +386,29 @@ jobs:
             sleep 20
           done
 
-          # Fetch sanitized designs/<project_id>/ outputs back into workspace
           gcloud storage cp -r "${GCS_PREFIX}/output/${PROJECT_DIR}/*" "${PROJECT_DIR}/" || true
           mkdir -p /tmp/ai_logs
           gcloud storage cp "${GCS_PREFIX}/output/output/${PROJECT_ID}/logs/gemini_agent.log" /tmp/ai_logs/gemini_agent.log || true
           gcloud storage cp "${GCS_PREFIX}/output/output/${PROJECT_ID}/reports/ai_usage.json" /tmp/ai_logs/ai_usage.json || true
 
-          if [[ "${STATE}" != "SUCCEEDED" && -f /tmp/ai_logs/gemini_agent.log ]]; then
-            echo "=== Tail of gemini_agent.log ==="
-            tail -n 60 /tmp/ai_logs/gemini_agent.log || true
+          if [[ "${STATE}" != "SUCCEEDED" ]]; then
+            echo "=== Cloud Batch statusEvents ==="
+            gcloud batch jobs describe "${JOB_ID}" --project="${GCP_PROJECT_ID}" --location="${GCP_REGION}" --format='yaml(status.statusEvents)' || true
+            if [[ -f /tmp/ai_logs/gemini_agent.log ]]; then
+              echo "=== Tail of gemini_agent.log ==="
+              tail -n 60 /tmp/ai_logs/gemini_agent.log || true
+            fi
           fi
 
           echo "job_id=${JOB_ID}" >> "$GITHUB_OUTPUT"
           echo "state=${STATE}" >> "$GITHUB_OUTPUT"
+          echo "harness_label=GCP Cloud Batch (gemini-cli)" >> "$GITHUB_OUTPUT"
 
+      # ========================================================================
+      # Unified PR Creation / Update (Both Backends)
+      # ========================================================================
       - name: Commit Design Outputs & Open/Update Pull Request
-        if: steps.authz.outputs.approved == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.harness != 'none'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUM: ${{ github.event.issue.number }}
@@ -278,18 +416,19 @@ jobs:
           PROJECT_ID: ${{ steps.scaffold.outputs.project_id }}
           PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
           BRANCH: ${{ steps.scaffold.outputs.branch }}
-          JOB_ID: ${{ steps.gcp_job.outputs.job_id }}
-          JOB_STATE: ${{ steps.gcp_job.outputs.state }}
+          JOB_ID: ${{ steps.agy_job.outputs.job_id || steps.gcp_job.outputs.job_id }}
+          JOB_STATE: ${{ steps.agy_job.outputs.state || steps.gcp_job.outputs.state }}
+          HARNESS_LABEL: ${{ steps.agy_job.outputs.harness_label || steps.gcp_job.outputs.harness_label }}
         run: |
           set -euo pipefail
           git add "${PROJECT_DIR}"
           if ! git diff --cached --quiet; then
-            git commit -m "feat(${PROJECT_ID}): AI-generated TR-1um design (batch ${JOB_ID})"
+            git commit -m "feat(${PROJECT_ID}): AI-generated TR-1um design (${JOB_ID})"
             git push origin "${BRANCH}"
           fi
 
           OVERALL="UNKNOWN"
-          SUMMARY_MD="No \`summary.json\` was produced. Check GCP Cloud Logging for job \`${JOB_ID}\`."
+          SUMMARY_MD="No \`summary.json\` was produced. Check workflow logs for \`${JOB_ID}\`."
           if [[ -f "${PROJECT_DIR}/reports/summary.json" ]]; then
             OVERALL="$(python3 -c "import json; print(json.load(open('${PROJECT_DIR}/reports/summary.json')).get('overall_status', 'FAIL'))")"
             SUMMARY_MD="$(python3 - <<PY
@@ -323,12 +462,12 @@ jobs:
             cat > /tmp/pr_body.md <<EOF
           Closes #${ISSUE_NUM}
 
-          Remote GCP Gemini job: \`${JOB_ID}\` (\`${JOB_STATE}\`)
+          AI Design Run: **${HARNESS_LABEL}** — \`${JOB_ID}\` (\`${JOB_STATE}\`)
 
           ${SUMMARY_MD}
 
           ---
-          Comment \`/gemini <your instruction>\` on this PR to iterate on the design.
+          Comment \`/agy <your instruction>\` (or \`/gemini <your instruction>\`) on this PR to iterate on the design.
           EOF
             DRAFT_FLAG="--draft"
             [[ "${OVERALL}" == "PASS" ]] && DRAFT_FLAG=""
@@ -341,7 +480,7 @@ jobs:
           else
             TARGET_NUM="${EXISTING_PR:-${ISSUE_NUM}}"
             cat > /tmp/pr_comment.md <<EOF
-          🔄 Updated by remote GCP Gemini job \`${JOB_ID}\` (\`${JOB_STATE}\`).
+          🔄 Updated by **${HARNESS_LABEL}** — \`${JOB_ID}\` (\`${JOB_STATE}\`).
 
           ${SUMMARY_MD}
           EOF

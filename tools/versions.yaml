@@ -1,19 +1,26 @@
 # ==============================================================================
 # OpenSUSI TR-1um_MPW_2027TEST — Pinned Tool & Container Versions
-# Single Source of Truth paired with .gemini/skills/<tool>/SKILL.md
+# Single Source of Truth paired with .agents/skills/<tool>/SKILL.md
 # ==============================================================================
 schema_version: 1
 
 container:
-  repository: "asia-northeast1-docker.pkg.dev/opensusi-eda-platform/eda/opensusi-eda"
-  tag: "v0.2.0"
-  digest: "sha256:TBD_AFTER_V0_2_0_PUSH"
+  repository: "ghcr.io/opensusi/opensusi-eda"
+  artifact_registry: "asia-northeast1-docker.pkg.dev/opensusi-eda-2026/eda/opensusi-eda"
+  tag: "v0.3.0"
+  digest: "sha256:TBD_AFTER_V0_3_0_PUSH"
   platform: "linux/amd64"
 
 ai:
+  harness: "antigravity-agent"
+  agent_id: "antigravity-preview-09-2026"
+  antigravity_model: "gemini-4-hydrogen"
+  max_total_tokens: 2000000
+  command_timeout: "10m"
+  # Legacy Cloud Batch Vertex AI fallback settings
   provider: "vertex-ai"
   gemini_cli_version: "0.71.1"
-  default_model: "gemini-2.5-pro"
+  default_model: "gemini-3.8-flash"
   max_turns: 40
   max_run_duration: "2700s"
 
@@ -23,18 +30,19 @@ eda_tools:
   openroad: "v2.0"
   klayout: "0.30.13"
   ngspice: "45.2"
+  gemini_api_cli: "v0.5.0"
 
 pdk:
   name: "tr1um"
-  repo: "https://github.com/OpenSUSI/TR-1um.git"
-  branch: "dev"
-  commit: "2ff6673e4e70507e49af2d0c10d8ec487f2cfbd2"
+  repo: "https://github.com/H-Ojiro/TR-1um.git"
+  branch: "c4004-stdcells"
+  commit: "9fcd1c8ec630af694f78027c1e862d0f3bfd4154"
   profile: "platform/pdk/profiles/tr1um.yaml"
 
 skills:
-  iverilog: ".gemini/skills/iverilog/SKILL.md"
-  yosys: ".gemini/skills/yosys/SKILL.md"
-  openroad: ".gemini/skills/openroad/SKILL.md"
-  klayout: ".gemini/skills/klayout/SKILL.md"
-  pdk_tr1um: ".gemini/skills/pdk-tr1um/SKILL.md"
-  shuttle_signoff: ".gemini/skills/shuttle-signoff/SKILL.md"
+  iverilog: ".agents/skills/iverilog/SKILL.md"
+  yosys: ".agents/skills/yosys/SKILL.md"
+  openroad: ".agents/skills/openroad/SKILL.md"
+  klayout: ".agents/skills/klayout/SKILL.md"
+  pdk_tr1um: ".agents/skills/pdk-tr1um/SKILL.md"
+  shuttle_signoff: ".agents/skills/shuttle-signoff/SKILL.md"

@@ -36,6 +36,11 @@ eval "$(python3 platform/scripts/config_loader.py --project "${PROJECT_DIR}" --s
 
 mkdir -p "${OUTPUT_ABS_DIR}/work" "${OUTPUT_ABS_DIR}/gds" "${OUTPUT_ABS_DIR}/reports" "${OUTPUT_ABS_DIR}/logs" "${OUTPUT_ABS_DIR}/package"
 
+# Derive OpenROAD GRT/DRT LEF, cell_info.json, and normalized Liberty from libs.ref/
+if [[ -n "${PDK_CELLS_LEF_SRC:-}" && -f "${PDK_CELLS_LEF_SRC}" ]]; then
+    python3 platform/scripts/tr1um_prep_views.py --project "${PROJECT_DIR}" >/dev/null
+fi
+
 # Tool discovery (supports Linux EDA container, GCP Batch, and macOS local PoC)
 export YOSYS_BIN="${YOSYS_BIN:-$(command -v yosys || true)}"
 export OPENROAD_BIN="${OPENROAD_BIN:-$(command -v openroad || true)}"

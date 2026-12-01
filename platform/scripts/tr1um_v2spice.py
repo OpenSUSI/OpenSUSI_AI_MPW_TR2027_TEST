@@ -50,10 +50,33 @@ def parse_spice_subckts(spice_text: str) -> dict[str, tuple[list[str], str]]:
     return subckts
 
 
-def load_subckts(stdcell_spice_dir: Path, pad_spice: Path) -> dict[str, tuple[list[str], str]]:
+def normalize_xschem_mos(spice_text: str) -> str:
+    """
+    H-Ojiro/TR-1um libs.ref/simulation/*.spice writes MOSFETs as 'XM7 ... PMOS/NMOS ...'
+    (xschem/ngspice subckt convention). KLayout's NetlistSpiceReader expects 'M*' for MOS
+    devices because 04_Custom.lvs only intercepts F_RR/F_RS/F_CSIO subcircuits.
+    """
+    out = []
+    mos_re = re.compile(r"^(\s*)XM(\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+(?:PMOS|NMOS|NMOSE)\b.*)$", re.IGNORECASE)
+    for line in spice_text.splitlines():
+        m = mos_re.match(line)
+        if m:
+            out.append(f"{m.group(1)}M{m.group(2)}")
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def load_subckts(
+    stdcell_spice_dir: Path,
+    pad_spice: Path,
+    supplement_spice: Path | None = None,
+) -> dict[str, tuple[list[str], str]]:
     subckts: dict[str, tuple[list[str], str]] = {}
+    if supplement_spice and supplement_spice.is_file():
+        subckts.update(parse_spice_subckts(normalize_xschem_mos(supplement_spice.read_text(encoding="utf-8"))))
     for sp in sorted(glob.glob(str(stdcell_spice_dir / "*.spice"))):
-        subckts.update(parse_spice_subckts(Path(sp).read_text(encoding="utf-8")))
+        subckts.update(parse_spice_subckts(normalize_xschem_mos(Path(sp).read_text(encoding="utf-8"))))
     subckts.update(parse_spice_subckts(pad_spice.read_text(encoding="utf-8")))
     return subckts
 
@@ -70,8 +93,10 @@ def parse_def_fillers(def_path: Path) -> list[tuple[str, str]]:
             break
         if in_comp and s.startswith("- "):
             parts = s.split()
-            if len(parts) >= 3 and parts[2].startswith("FILL"):
-                fillers.append((parts[1], parts[2]))
+            if len(parts) >= 3:
+                base = parts[2].split("__")[-1]
+                if base.startswith("FILL"):
+                    fillers.append((parts[1], parts[2]))
     return fillers
 
 
@@ -93,10 +118,12 @@ def main() -> None:
     placed_def = out_dir / "work" / f"{top_module}_placed.def"
     stdcell_spice_dir = ROOT / pdk["views"]["stdcell_spice_dir"]
     pad_spice = ROOT / pdk["views"]["pad_spice"]
+    supp_rel = pdk["views"].get("stdcell_spice_supplement")
+    supplement_spice = (ROOT / supp_rel) if supp_rel else None
     pin_entries = parse_pin_order(pdir / design["design"]["constraints"]["pin_order"])
     pin_map = {e["pad"]: (e["signal"], e["direction"]) for e in pin_entries}
 
-    subckts = load_subckts(stdcell_spice_dir, pad_spice)
+    subckts = load_subckts(stdcell_spice_dir, pad_spice, supplement_spice)
     instances, _ = parse_gate_verilog(syn_v)
     fillers = parse_def_fillers(placed_def)
 
