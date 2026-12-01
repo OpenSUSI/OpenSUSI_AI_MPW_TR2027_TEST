@@ -97,7 +97,11 @@ Designer instruction:
 """
 
 
-def _pump_worker_logs(stream: Any, log_path: Path) -> None:
+def _pump_worker_logs(
+    stream: Any,
+    log_path: Path,
+    completed_event: threading.Event,
+) -> None:
     try:
         with log_path.open("wb") as fp:
             for raw in iter(stream.readline, b""):
@@ -106,6 +110,8 @@ def _pump_worker_logs(stream: Any, log_path: Path) -> None:
                 line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
                 if line:
                     print(f"[worker] {line}", flush=True)
+                    if "Completed interaction session" in line:
+                        completed_event.set()
     except Exception:
         pass
 
@@ -117,6 +123,7 @@ def start_worker(
     docker_image: str | None,
     docker_platform: str | None,
     command_timeout: str,
+    completed_event: threading.Event,
 ) -> tuple[subprocess.Popen[bytes], str | None]:
     if docker_image:
         container_name = f"opensusi-agy-worker-{os.getpid()}-{int(time.time())}"
@@ -141,7 +148,11 @@ def start_worker(
         print(f"Starting zero-secret Docker worker ({container_name}) using {docker_image}...", flush=True)
         proc = subprocess.Popen(cmd, env=worker_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         assert proc.stdout is not None
-        threading.Thread(target=_pump_worker_logs, args=(proc.stdout, worker_log_path), daemon=True).start()
+        threading.Thread(
+            target=_pump_worker_logs,
+            args=(proc.stdout, worker_log_path, completed_event),
+            daemon=True,
+        ).start()
         return proc, container_name
 
     cmd = [
@@ -156,7 +167,11 @@ def start_worker(
     print(f"Starting local self-hosted worker in {root}...", flush=True)
     proc = subprocess.Popen(cmd, cwd=str(root), env=worker_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     assert proc.stdout is not None
-    threading.Thread(target=_pump_worker_logs, args=(proc.stdout, worker_log_path), daemon=True).start()
+    threading.Thread(
+        target=_pump_worker_logs,
+        args=(proc.stdout, worker_log_path, completed_event),
+        daemon=True,
+    ).start()
     return proc, None
 
 
@@ -264,8 +279,14 @@ def run_via_python_sse(
     payload: dict[str, Any],
     agent_log_path: Path,
     timeout_sec: int,
+    worker_completed: threading.Event,
 ) -> tuple[int, str, dict[str, Any]]:
-    """Stream Antigravity Agent directly via POST /v1beta/interactions?alt=sse."""
+    """
+    Stream Antigravity Agent directly via POST /v1beta/interactions?alt=sse.
+    Runs the SSE reader in a daemon thread so that if the upstream SSE connection
+    goes silent across a long execute_bash call while the self-hosted worker finishes
+    ('Completed interaction session'), the orchestrator exits cleanly without hanging.
+    """
     url = f"{base_url}/v1beta/interactions?alt=sse"
     headers = {
         "x-goog-api-key": api_key,
@@ -278,77 +299,116 @@ def run_via_python_sse(
 
     text_chunks: list[str] = []
     meta: dict[str, Any] = {}
-    status = "unknown"
-    read_timeout = min(timeout_sec, 660)
+    state: dict[str, Any] = {"status": "unknown", "exc": None}
+    sse_done = threading.Event()
+    resp_holder: list[Any] = []
 
-    try:
-        with urllib.request.urlopen(req, timeout=read_timeout) as resp:
-            for raw_line in resp:
-                line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
-                if not line.startswith("data:"):
-                    continue
-                body = line[5:].strip()
-                if not body or body == "[DONE]":
-                    continue
+    def _reader() -> None:
+        try:
+            resp = urllib.request.urlopen(req, timeout=min(timeout_sec, 660))
+            resp_holder.append(resp)
+            with resp:
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if not line.startswith("data:"):
+                        continue
+                    body = line[5:].strip()
+                    if not body or body == "[DONE]":
+                        continue
+                    try:
+                        ev = json.loads(body)
+                    except json.JSONDecodeError:
+                        continue
+
+                    ev_type = ev.get("event_type") or ev.get("type") or ""
+                    if ev_type and ev_type not in ("content.delta", "step.delta"):
+                        ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+                        extra = ""
+                        step_obj = ev.get("step") if isinstance(ev.get("step"), dict) else {}
+                        if step_obj.get("type"):
+                            extra = f" ({step_obj.get('type')}: {step_obj.get('name', '')})" if step_obj.get("name") else f" ({step_obj.get('type')})"
+                            args_obj = step_obj.get("arguments")
+                            if isinstance(args_obj, dict) and args_obj.get("command"):
+                                cmd_preview = str(args_obj["command"]).replace("\n", " ")[:140]
+                                extra += f" cmd={cmd_preview!r}"
+                        print(f"\n[{ts}Z] SSE {ev_type}{extra}", flush=True)
+
+                    if isinstance(ev.get("interaction"), dict):
+                        inter = ev["interaction"]
+                        if inter.get("id"):
+                            meta["interaction_id"] = inter["id"]
+                        if inter.get("status"):
+                            state["status"] = str(inter["status"])
+                            meta["status"] = state["status"]
+                        if inter.get("usage"):
+                            meta["usage"] = inter["usage"]
+                        if inter.get("error"):
+                            meta["error"] = inter["error"]
+                        if ev_type in ("interaction.complete", "interaction.completed", "error"):
+                            print(f"  status={state['status']} usage={inter.get('usage')} error={inter.get('error')}", flush=True)
+                    elif ev_type == "error" or ev.get("error"):
+                        meta["error"] = ev.get("error") or ev
+                        print(f"  SSE ERROR: {meta['error']}", flush=True)
+
+                    delta = ev.get("delta")
+                    if isinstance(delta, dict):
+                        dtype = delta.get("type", "")
+                        if dtype == "text" and delta.get("text"):
+                            t = str(delta["text"])
+                            sys.stdout.write(t)
+                            sys.stdout.flush()
+                            text_chunks.append(t)
+                        elif delta.get("text") and ev_type in ("content.delta", "step.delta"):
+                            t = str(delta["text"])
+                            sys.stdout.write(t)
+                            sys.stdout.flush()
+                            text_chunks.append(t)
+                        elif dtype in ("function_call", "code_execution_call", "tool_call"):
+                            name = delta.get("name") or dtype
+                            print(f"\n  -> tool: {name}", flush=True)
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")
+            state["exc"] = RuntimeError(f"HTTP {exc.code} POST {url}: {err_body}")
+        except Exception as exc:
+            if not worker_completed.is_set():
+                state["exc"] = exc
+        finally:
+            sse_done.set()
+
+    t_sse = threading.Thread(target=_reader, daemon=True)
+    t_sse.start()
+
+    deadline = time.monotonic() + timeout_sec
+    while not sse_done.is_set():
+        if worker_completed.is_set():
+            # Give SSE up to 8s to flush trailing completion events, then proceed cleanly
+            if not sse_done.wait(timeout=8.0):
+                print("\n[orchestrator] Worker completed interaction session; closing idle SSE stream.", flush=True)
+                state["status"] = "completed"
+                meta["status"] = "completed"
+                for r in resp_holder:
+                    try:
+                        r.close()
+                    except Exception:
+                        pass
+            break
+        if time.monotonic() >= deadline:
+            for r in resp_holder:
                 try:
-                    ev = json.loads(body)
-                except json.JSONDecodeError:
-                    continue
+                    r.close()
+                except Exception:
+                    pass
+            raise TimeoutError(f"Antigravity SSE interaction timed out after {timeout_sec}s")
+        sse_done.wait(timeout=1.0)
 
-                ev_type = ev.get("event_type") or ev.get("type") or ""
-                if ev_type and ev_type not in ("content.delta", "step.delta"):
-                    ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
-                    extra = ""
-                    step_obj = ev.get("step") if isinstance(ev.get("step"), dict) else {}
-                    if step_obj.get("type"):
-                        extra = f" ({step_obj.get('type')}: {step_obj.get('name', '')})" if step_obj.get("name") else f" ({step_obj.get('type')})"
-                        args_obj = step_obj.get("arguments")
-                        if isinstance(args_obj, dict) and args_obj.get("command"):
-                            cmd_preview = str(args_obj["command"]).replace("\n", " ")[:140]
-                            extra += f" cmd={cmd_preview!r}"
-                    print(f"\n[{ts}Z] SSE {ev_type}{extra}", flush=True)
-
-                if isinstance(ev.get("interaction"), dict):
-                    inter = ev["interaction"]
-                    if inter.get("id"):
-                        meta["interaction_id"] = inter["id"]
-                    if inter.get("status"):
-                        status = str(inter["status"])
-                        meta["status"] = status
-                    if inter.get("usage"):
-                        meta["usage"] = inter["usage"]
-                    if inter.get("error"):
-                        meta["error"] = inter["error"]
-                    if ev_type in ("interaction.complete", "interaction.completed", "error"):
-                        print(f"  status={status} usage={inter.get('usage')} error={inter.get('error')}", flush=True)
-                elif ev_type == "error" or ev.get("error"):
-                    meta["error"] = ev.get("error") or ev
-                    print(f"  SSE ERROR: {meta['error']}", flush=True)
-
-                delta = ev.get("delta")
-                if isinstance(delta, dict):
-                    dtype = delta.get("type", "")
-                    if dtype == "text" and delta.get("text"):
-                        t = str(delta["text"])
-                        sys.stdout.write(t)
-                        sys.stdout.flush()
-                        text_chunks.append(t)
-                    elif delta.get("text") and ev_type in ("content.delta", "step.delta"):
-                        t = str(delta["text"])
-                        sys.stdout.write(t)
-                        sys.stdout.flush()
-                        text_chunks.append(t)
-                    elif dtype in ("function_call", "code_execution_call", "tool_call"):
-                        name = delta.get("name") or dtype
-                        print(f"\n  -> tool: {name}", flush=True)
-    except urllib.error.HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"HTTP {exc.code} POST {url}: {err_body}") from exc
+    if state["exc"] is not None:
+        raise state["exc"]
 
     sys.stdout.write("\n")
     sys.stdout.flush()
     full_out = "".join(text_chunks)
     agent_log_path.write_text(full_out, encoding="utf-8")
+    status = str(state["status"])
     rc = 0 if status.lower() in ("completed", "incomplete", "budget_exceeded", "unknown") else 1
     return rc, full_out, meta
 
@@ -449,6 +509,7 @@ def main() -> None:
 
         # 2. Launch self-hosted worker (zero GEMINI_API_KEY exposure)
         print("=== [2/4] Launching Self-Hosted EDA Worker ===", flush=True)
+        worker_completed = threading.Event()
         worker_proc, container_name = start_worker(
             root=root,
             env_key=env_key,
@@ -456,6 +517,7 @@ def main() -> None:
             docker_image=args.docker_image or None,
             docker_platform=args.docker_platform or None,
             command_timeout=args.command_timeout,
+            completed_event=worker_completed,
         )
         time.sleep(3)
         if worker_proc.poll() is not None:
@@ -470,7 +532,14 @@ def main() -> None:
         interaction_payload["environment"] = env_id
 
         print("  Client         : Direct Interactions API SSE (POST /v1beta/interactions?alt=sse)", flush=True)
-        rc, _, meta = run_via_python_sse(base, api_key, interaction_payload, agent_log_path, args.timeout_sec)
+        rc, _, meta = run_via_python_sse(
+            base,
+            api_key,
+            interaction_payload,
+            agent_log_path,
+            args.timeout_sec,
+            worker_completed,
+        )
 
         finished_at = datetime.now(timezone.utc).isoformat()
         usage_record = {
