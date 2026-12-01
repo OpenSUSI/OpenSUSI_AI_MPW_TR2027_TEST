@@ -8,7 +8,7 @@ body:
       value: |
         Welcome to **OpenSUSI/TR-1um_MPW_2027TEST**!
         Submitting this issue automatically creates a design branch (`design/issue-<N>-<project_id>`),
-        launches **remote Gemini on GCP Cloud Batch** with pinned TR-1um EDA tools and `SKILL.md` recipes,
+        launches **Google Antigravity Agent** inside the pinned `opensusi-eda` container with `AGENTS.md` and `.agents/skills/` recipes,
         and opens a Pull Request once sign-off completes.
 
         **TR-1um Physical Limits (`OSS_FRAME_GIO`):**

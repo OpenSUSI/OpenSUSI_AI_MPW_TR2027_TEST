@@ -17,12 +17,6 @@ ai:
   antigravity_model: "gemini-4-neon"
   max_total_tokens: 2000000
   command_timeout: "10m"
-  # Legacy Cloud Batch Vertex AI fallback settings
-  provider: "vertex-ai"
-  gemini_cli_version: "0.71.1"
-  default_model: "gemini-3.8-flash"
-  max_turns: 40
-  max_run_duration: "2700s"
 
 eda_tools:
   iverilog: "12.0"
