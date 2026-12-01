@@ -62,7 +62,7 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Verify Shuttle Slot Entitlement (Plan A: Wix / Firestore)
+      - name: "Verify Shuttle Slot Entitlement (Plan A: Wix / Firestore)"
         run: |
           python3 platform/scripts/check_entitlement.py \
             --project "${{ needs.path-governance.outputs.project_dir }}" \

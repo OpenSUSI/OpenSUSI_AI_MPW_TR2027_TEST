@@ -10,3 +10,6 @@ slots:
   - submission_sequence: 1
     project_id: "poc_alu4"
     status: "merged"
+  - submission_sequence: 2
+    project_id: "pwm4_ctrl"
+    status: "merged"
