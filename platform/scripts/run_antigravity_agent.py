@@ -354,7 +354,7 @@ def main() -> None:
     ai_cfg = versions.get("ai", {})
 
     agent_id = args.agent or os.environ.get("AGY_AGENT_ID") or ai_cfg.get("agent_id", "antigravity-preview-09-2026")
-    model_id = args.model or os.environ.get("AGY_MODEL") or ai_cfg.get("antigravity_model", "gemini-4-hydrogen")
+    model_id = args.model or os.environ.get("AGY_MODEL") or ai_cfg.get("antigravity_model", "gemini-4-neon")
     max_tokens = args.max_total_tokens or int(os.environ.get("AGY_MAX_TOTAL_TOKENS", 0) or ai_cfg.get("max_total_tokens", 2000000))
     instruction = (
         args.instruction

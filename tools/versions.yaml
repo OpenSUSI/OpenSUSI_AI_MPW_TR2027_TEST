@@ -14,7 +14,7 @@ container:
 ai:
   harness: "antigravity-agent"
   agent_id: "antigravity-preview-09-2026"
-  antigravity_model: "gemini-3.8-flash"
+  antigravity_model: "gemini-4-neon"
   max_total_tokens: 2000000
   command_timeout: "10m"
   # Legacy Cloud Batch Vertex AI fallback settings
