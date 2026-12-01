@@ -237,7 +237,7 @@ jobs:
           sys.path.insert(0, "platform/scripts")
           from config_loader import load_yaml
           m = load_yaml("/tmp/main_versions.yaml")
-          print(os.environ.get("AGY_MODEL_OVERRIDE") or m["ai"].get("antigravity_model", "gemini-4-hydrogen"))
+          print(os.environ.get("AGY_MODEL_OVERRIDE") or m["ai"].get("antigravity_model", "gemini-4-neon"))
           PY
           )"
 

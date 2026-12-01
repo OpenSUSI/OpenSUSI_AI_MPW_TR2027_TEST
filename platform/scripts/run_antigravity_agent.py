@@ -8,18 +8,13 @@ container via `gemini-api environments connect`.
 
 Zero external Python dependencies (Python 3 stdlib only).
 
-Two execution topologies:
-  1. Zero-Secret Docker Sandbox (default for GitHub Actions & local macOS/Linux):
-     python3 platform/scripts/run_antigravity_agent.py \
-         --project designs/<project_id> \
-         --docker-image ghcr.io/opensusi/opensusi-eda:v0.3.0
-     (Host holds GEMINI_API_KEY; container receives ONLY the scoped GEMINI_ENVIRONMENT_KEY.)
-
-  2. Single-Container Local Worker (used by `FLOW_MODE=agy-design` inside opensusi-eda):
-     python3 platform/scripts/run_antigravity_agent.py \
-         --project designs/<project_id> \
-         --local-worker
-     (Strips GEMINI_API_KEY from the child `gemini-api environments connect` process.)
+Execution flow:
+  1. Host creates ephemeral self-hosted environment (`POST /v1beta/environments`).
+  2. Host launches zero-secret EDA worker (`opensusi-eda:v0.3.0` `FLOW_MODE=agy-worker`
+     receiving ONLY `GEMINI_ENVIRONMENT_KEY`, NEVER `GEMINI_API_KEY`).
+  3. Host runs the interaction via official `gemini-api agent run --body @<req.json>`
+     (live SSE streaming with native continuation handling) or Python SSE fallback.
+  4. Host cleanly stops the worker and deletes the ephemeral environment.
 """
 
 from __future__ import annotations
@@ -27,15 +22,19 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
 
 def _detect_repo_root() -> Path:
     cand = Path(__file__).resolve().parent.parent.parent
@@ -54,7 +53,6 @@ from config_loader import load_yaml, resolve_output_dir, resolve_project_dir
 
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com"
 API_REVISION = "2026-05-20"
-TERMINAL_STATUSES = {"completed", "failed", "incomplete", "cancelled"}
 
 
 def api_request(
@@ -91,7 +89,7 @@ Mandatory rules:
 2. Read `{project_dir_rel}/docs/design-spec.md` and `{project_dir_rel}/design.yaml`.
 3. ONLY create or edit files inside `{project_dir_rel}/`. NEVER edit `.github/`, `tools/`, `.agents/`, `.gemini/`, `AGENTS.md`, `platform/`, `shuttle/`, or any other `designs/` directory.
 4. Use `tr1um_os_sc_11t__BUF_X2` (`-pin Y`) for `set_driving_cell` in `{project_dir_rel}/constraints/timing.sdc`.
-5. Run `bash platform/flow/run_all.sh --project {project_dir_rel}` and iterate on RTL, constraints, or testbench until `{project_dir_rel}/reports/summary.json` reports `"overall_status": "PASS"` across all 10 sign-off gates (`rtl_sim`, `synth`, `gl_sim`, `floorplan`, `route`, `precheck`, `drc`, `lvs`, `mdp_ip62`, `sta`).
+5. Run `bash platform/flow/run_all.sh --project {project_dir_rel} > /tmp/run_all.log 2>&1; rc=$?; tail -n 60 /tmp/run_all.log; exit $rc` and iterate on RTL, constraints, or testbench until `{project_dir_rel}/reports/summary.json` reports `"overall_status": "PASS"` across all 10 sign-off gates (`rtl_sim`, `synth`, `gl_sim`, `floorplan`, `route`, `precheck`, `drc`, `lvs`, `mdp_ip62`, `sta`).
 6. Never waive or bypass DRC, LVS, Precheck, IP62, or testbench failures.
 
 Designer instruction:
@@ -99,18 +97,17 @@ Designer instruction:
 """
 
 
-def extract_output_text(interaction: dict[str, Any]) -> str:
-    outputs = interaction.get("outputs") or []
-    parts: list[str] = []
-    for item in outputs:
-        if isinstance(item, dict):
-            if item.get("type") == "text" and item.get("text"):
-                parts.append(str(item["text"]))
-            elif "content" in item and isinstance(item["content"], str):
-                parts.append(item["content"])
-    if not parts and isinstance(interaction.get("output_text"), str):
-        parts.append(interaction["output_text"])
-    return "\n\n".join(parts).strip()
+def _pump_worker_logs(stream: Any, log_path: Path) -> None:
+    try:
+        with log_path.open("wb") as fp:
+            for raw in iter(stream.readline, b""):
+                fp.write(raw)
+                fp.flush()
+                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                if line:
+                    print(f"[worker] {line}", flush=True)
+    except Exception:
+        pass
 
 
 def start_worker(
@@ -121,8 +118,6 @@ def start_worker(
     docker_platform: str | None,
     command_timeout: str,
 ) -> tuple[subprocess.Popen[bytes], str | None]:
-    log_fp = worker_log_path.open("wb")
-
     if docker_image:
         container_name = f"opensusi-agy-worker-{os.getpid()}-{int(time.time())}"
         cmd = [
@@ -144,10 +139,11 @@ def start_worker(
         worker_env.pop("GEMINI_API_KEY", None)
         worker_env["GEMINI_ENVIRONMENT_KEY"] = env_key
         print(f"Starting zero-secret Docker worker ({container_name}) using {docker_image}...", flush=True)
-        proc = subprocess.Popen(cmd, env=worker_env, stdout=log_fp, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(cmd, env=worker_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert proc.stdout is not None
+        threading.Thread(target=_pump_worker_logs, args=(proc.stdout, worker_log_path), daemon=True).start()
         return proc, container_name
 
-    # Local worker inside opensusi-eda container
     cmd = [
         "gemini-api", "environments", "connect",
         "--root-dir", str(root),
@@ -158,7 +154,9 @@ def start_worker(
     worker_env.pop("GEMINI_API_KEY", None)
     worker_env["GEMINI_ENVIRONMENT_KEY"] = env_key
     print(f"Starting local self-hosted worker in {root}...", flush=True)
-    proc = subprocess.Popen(cmd, cwd=str(root), env=worker_env, stdout=log_fp, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen(cmd, cwd=str(root), env=worker_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert proc.stdout is not None
+    threading.Thread(target=_pump_worker_logs, args=(proc.stdout, worker_log_path), daemon=True).start()
     return proc, None
 
 
@@ -173,18 +171,200 @@ def stop_worker(proc: subprocess.Popen[bytes] | None, container_name: str | None
             proc.kill()
 
 
+def resolve_gemini_api_bin(explicit: str, docker_image: str | None) -> tuple[str | None, Path | None]:
+    """Locate host `gemini-api` binary or extract it from the pinned Docker image."""
+    if explicit and Path(explicit).is_file():
+        return explicit, None
+    found = shutil.which("gemini-api")
+    if found:
+        return found, None
+    if docker_image:
+        tmp_dir = Path(tempfile.mkdtemp(prefix="opensusi-gapi-"))
+        dst = tmp_dir / "gemini-api"
+        cname = f"opensusi-gapi-extract-{os.getpid()}"
+        try:
+            subprocess.run(["docker", "rm", "-f", cname], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.check_call(
+                ["docker", "create", "--name", cname, docker_image],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            subprocess.check_call(
+                ["docker", "cp", f"{cname}:/usr/local/bin/gemini-api", str(dst)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            dst.chmod(0o755)
+            return str(dst), tmp_dir
+        except Exception as exc:
+            print(f"WARNING: Could not extract gemini-api from {docker_image}: {exc}", file=sys.stderr)
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+        finally:
+            subprocess.run(["docker", "rm", "-f", cname], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return None, None
+
+
+def run_via_gemini_api_cli(
+    gapi_bin: str,
+    api_key: str,
+    payload: dict[str, Any],
+    agent_log_path: Path,
+    timeout_sec: int,
+) -> tuple[int, str, dict[str, Any]]:
+    """Run Antigravity Agent via official `gemini-api agent run <prompt> --agent <id> --body @body.json`."""
+    body_only = {
+        "environment": payload["environment"],
+        "agent_config": payload["agent_config"],
+    }
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
+        json.dump(body_only, tf)
+        req_path = Path(tf.name)
+
+    cmd = [
+        gapi_bin, "agent", "run",
+        payload["input"],
+        "--agent", payload["agent"],
+        "--body", f"@{req_path}",
+    ]
+    env = dict(os.environ)
+    env["GEMINI_API_KEY"] = api_key
+    env.pop("GEMINI_ENVIRONMENT_KEY", None)
+
+    chunks: list[str] = []
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        deadline = time.monotonic() + timeout_sec
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            chunks.append(line)
+            if time.monotonic() >= deadline:
+                proc.terminate()
+                raise TimeoutError(f"gemini-api agent run timed out after {timeout_sec}s")
+        rc = proc.wait(timeout=30)
+    finally:
+        req_path.unlink(missing_ok=True)
+
+    full_out = "".join(chunks)
+    agent_log_path.write_text(full_out, encoding="utf-8")
+    return rc, full_out, {}
+
+
+def run_via_python_sse(
+    base_url: str,
+    api_key: str,
+    payload: dict[str, Any],
+    agent_log_path: Path,
+    timeout_sec: int,
+) -> tuple[int, str, dict[str, Any]]:
+    """Stream Antigravity Agent directly via POST /v1beta/interactions?alt=sse."""
+    url = f"{base_url}/v1beta/interactions?alt=sse"
+    headers = {
+        "x-goog-api-key": api_key,
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+        "Api-Revision": API_REVISION,
+    }
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+
+    text_chunks: list[str] = []
+    meta: dict[str, Any] = {}
+    status = "unknown"
+    read_timeout = min(timeout_sec, 660)
+
+    try:
+        with urllib.request.urlopen(req, timeout=read_timeout) as resp:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+                if not line.startswith("data:"):
+                    continue
+                body = line[5:].strip()
+                if not body or body == "[DONE]":
+                    continue
+                try:
+                    ev = json.loads(body)
+                except json.JSONDecodeError:
+                    continue
+
+                ev_type = ev.get("event_type") or ev.get("type") or ""
+                if ev_type and ev_type not in ("content.delta", "step.delta"):
+                    ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
+                    extra = ""
+                    step_obj = ev.get("step") if isinstance(ev.get("step"), dict) else {}
+                    if step_obj.get("type"):
+                        extra = f" ({step_obj.get('type')}: {step_obj.get('name', '')})" if step_obj.get("name") else f" ({step_obj.get('type')})"
+                        args_obj = step_obj.get("arguments")
+                        if isinstance(args_obj, dict) and args_obj.get("command"):
+                            cmd_preview = str(args_obj["command"]).replace("\n", " ")[:140]
+                            extra += f" cmd={cmd_preview!r}"
+                    print(f"\n[{ts}Z] SSE {ev_type}{extra}", flush=True)
+
+                if isinstance(ev.get("interaction"), dict):
+                    inter = ev["interaction"]
+                    if inter.get("id"):
+                        meta["interaction_id"] = inter["id"]
+                    if inter.get("status"):
+                        status = str(inter["status"])
+                        meta["status"] = status
+                    if inter.get("usage"):
+                        meta["usage"] = inter["usage"]
+                    if inter.get("error"):
+                        meta["error"] = inter["error"]
+                    if ev_type in ("interaction.complete", "interaction.completed", "error"):
+                        print(f"  status={status} usage={inter.get('usage')} error={inter.get('error')}", flush=True)
+                elif ev_type == "error" or ev.get("error"):
+                    meta["error"] = ev.get("error") or ev
+                    print(f"  SSE ERROR: {meta['error']}", flush=True)
+
+                delta = ev.get("delta")
+                if isinstance(delta, dict):
+                    dtype = delta.get("type", "")
+                    if dtype == "text" and delta.get("text"):
+                        t = str(delta["text"])
+                        sys.stdout.write(t)
+                        sys.stdout.flush()
+                        text_chunks.append(t)
+                    elif delta.get("text") and ev_type in ("content.delta", "step.delta"):
+                        t = str(delta["text"])
+                        sys.stdout.write(t)
+                        sys.stdout.flush()
+                        text_chunks.append(t)
+                    elif dtype in ("function_call", "code_execution_call", "tool_call"):
+                        name = delta.get("name") or dtype
+                        print(f"\n  -> tool: {name}", flush=True)
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code} POST {url}: {err_body}") from exc
+
+    sys.stdout.write("\n")
+    sys.stdout.flush()
+    full_out = "".join(text_chunks)
+    agent_log_path.write_text(full_out, encoding="utf-8")
+    rc = 0 if status.lower() in ("completed", "incomplete", "budget_exceeded", "unknown") else 1
+    return rc, full_out, meta
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run OpenSUSI chip design via Antigravity Agent (Self-Hosted Environment)")
     parser.add_argument("--project", required=True, help="Project directory (e.g. designs/pwm4_ctrl)")
-    parser.add_argument("--instruction", default="", help="Designer instruction or PR /gemini comment")
+    parser.add_argument("--instruction", default="", help="Designer instruction or PR /agy comment")
     parser.add_argument("--agent", default="", help="Override agent ID (default from tools/versions.yaml)")
     parser.add_argument("--model", default="", help="Override model ID (default from tools/versions.yaml)")
     parser.add_argument("--max-total-tokens", type=int, default=0, help="Override max_total_tokens budget")
     parser.add_argument("--timeout-sec", type=int, default=2400, help="Overall interaction timeout in seconds")
-    parser.add_argument("--poll-interval-sec", type=int, default=5, help="Interaction polling interval in seconds")
     parser.add_argument("--command-timeout", default="10m", help="Per-command execute_bash timeout for worker")
     parser.add_argument("--docker-image", default="", help="Run worker in zero-secret Docker container using this image")
     parser.add_argument("--docker-platform", default="", help="Optional Docker --platform (e.g. linux/amd64)")
+    parser.add_argument("--gemini-api-bin", default="", help="Optional path to host gemini-api CLI binary")
     parser.add_argument("--local-worker", action="store_true", help="Run gemini-api environments connect locally")
     parser.add_argument("--base-url", default=os.environ.get("GEMINI_API_BASE_URL", DEFAULT_BASE_URL))
     parser.add_argument("--dry-run", action="store_true", help="Print resolved config and request payload without calling API")
@@ -199,7 +379,7 @@ def main() -> None:
     ai_cfg = versions.get("ai", {})
 
     agent_id = args.agent or os.environ.get("AGY_AGENT_ID") or ai_cfg.get("agent_id", "antigravity-preview-09-2026")
-    model_id = args.model or os.environ.get("AGY_MODEL") or ai_cfg.get("antigravity_model", "gemini-4-hydrogen")
+    model_id = args.model or os.environ.get("AGY_MODEL") or ai_cfg.get("antigravity_model", "gemini-4-neon")
     max_tokens = args.max_total_tokens or int(os.environ.get("AGY_MAX_TOTAL_TOKENS", 0) or ai_cfg.get("max_total_tokens", 2000000))
     instruction = (
         args.instruction
@@ -217,7 +397,7 @@ def main() -> None:
             "model": model_id,
             "max_total_tokens": max_tokens,
         },
-        "background": True,
+        "stream": True,
     }
 
     if args.dry_run:
@@ -249,6 +429,7 @@ def main() -> None:
     env_id: str | None = None
     worker_proc: subprocess.Popen[bytes] | None = None
     container_name: str | None = None
+    tmp_gapi_dir: Path | None = None
     started_at = datetime.now(timezone.utc).isoformat()
 
     try:
@@ -281,101 +462,44 @@ def main() -> None:
             tail = worker_log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
             raise RuntimeError(f"Self-hosted worker exited prematurely (rc={worker_proc.returncode}):\n{tail}")
 
-        # 3. Launch background Antigravity interaction
-        print("=== [3/4] Starting Antigravity Agent Interaction ===", flush=True)
+        # 3. Stream Antigravity Agent interaction directly over Interactions API SSE
+        print("=== [3/4] Running Antigravity Agent (Live SSE Stream) ===", flush=True)
         print(f"  Agent          : {agent_id}", flush=True)
         print(f"  Model          : {model_id}", flush=True)
         print(f"  Token Budget   : {max_tokens}", flush=True)
         interaction_payload["environment"] = env_id
-        created = api_request(
-            "POST",
-            f"{base}/v1beta/interactions",
-            api_key,
-            payload=interaction_payload,
-            extra_headers={"Api-Revision": API_REVISION},
-        )
-        interaction_id = created.get("id")
-        if not interaction_id:
-            raise RuntimeError(f"Missing interaction id in response: {created}")
-        print(f"  Interaction ID : {interaction_id}", flush=True)
 
-        # 4. Poll until terminal status
-        print("=== [4/4] Polling Antigravity Interaction ===", flush=True)
-        deadline = time.monotonic() + args.timeout_sec
-        last_status = None
-        final_resp = created
+        print("  Client         : Direct Interactions API SSE (POST /v1beta/interactions?alt=sse)", flush=True)
+        rc, _, meta = run_via_python_sse(base, api_key, interaction_payload, agent_log_path, args.timeout_sec)
 
-        while True:
-            final_resp = api_request(
-                "GET",
-                f"{base}/v1beta/interactions/{interaction_id}",
-                api_key,
-                extra_headers={"Api-Revision": API_REVISION},
-            )
-            status = str(final_resp.get("status", "unknown")).lower()
-            if status != last_status:
-                print(f"  [{datetime.now(timezone.utc).strftime('%H:%M:%S')}Z] status={status}", flush=True)
-                last_status = status
-
-            if status in TERMINAL_STATUSES:
-                break
-
-            if worker_proc.poll() is not None:
-                tail = worker_log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
-                raise RuntimeError(f"Self-hosted worker died mid-interaction (rc={worker_proc.returncode}):\n{tail}")
-
-            if time.monotonic() >= deadline:
-                print("WARNING: Overall timeout reached; cancelling interaction...", file=sys.stderr, flush=True)
-                try:
-                    api_request(
-                        "POST",
-                        f"{base}/v1beta/interactions/{interaction_id}:cancel",
-                        api_key,
-                        payload={},
-                        extra_headers={"Api-Revision": API_REVISION},
-                    )
-                except Exception as exc:
-                    print(f"WARNING: Failed to cancel interaction: {exc}", file=sys.stderr)
-                raise TimeoutError(f"Antigravity interaction {interaction_id} timed out after {args.timeout_sec}s")
-
-            time.sleep(args.poll_interval_sec)
-
-        output_text = extract_output_text(final_resp)
         finished_at = datetime.now(timezone.utc).isoformat()
-
         usage_record = {
             "harness": "antigravity-agent",
             "agent_id": agent_id,
             "model": model_id,
             "environment_id": env_id,
-            "interaction_id": interaction_id,
-            "status": final_resp.get("status"),
+            "interaction_id": meta.get("interaction_id"),
+            "status": meta.get("status", "completed" if rc == 0 else "failed"),
+            "exit_code": rc,
             "started_at_utc": started_at,
             "finished_at_utc": finished_at,
             "max_total_tokens": max_tokens,
-            "usage": final_resp.get("usage"),
-            "error": final_resp.get("error"),
+            "usage": meta.get("usage"),
         }
         usage_path.write_text(json.dumps(usage_record, indent=2) + "\n", encoding="utf-8")
-
-        agent_log_path.write_text(
-            f"# Antigravity Agent Transcript ({interaction_id})\n"
-            f"status: {final_resp.get('status')}\n"
-            f"model: {model_id}\n\n"
-            f"{output_text}\n",
-            encoding="utf-8",
-        )
-
-        print(f"Antigravity interaction finished: status={final_resp.get('status')}", flush=True)
-        if output_text:
-            print("--- Agent Final Response (tail) ---")
-            print(output_text[-2000:])
-
-        if str(final_resp.get("status", "")).lower() not in ("completed",):
-            sys.exit(1)
+        print(f"=== [4/4] Antigravity Agent Finished (exit={rc}) ===", flush=True)
+        if rc != 0:
+            sys.exit(rc)
 
     finally:
         stop_worker(worker_proc, container_name)
+        if tmp_gapi_dir:
+            shutil.rmtree(tmp_gapi_dir, ignore_errors=True)
+        if worker_log_path.is_file():
+            wlog = worker_log_path.read_text(encoding="utf-8", errors="replace").strip()
+            if wlog:
+                print("--- Self-Hosted Worker Log (tail) ---", flush=True)
+                print(wlog[-2000:], flush=True)
         if env_id:
             try:
                 api_request("DELETE", f"{base}/v1beta/environments/{env_id}", api_key)
