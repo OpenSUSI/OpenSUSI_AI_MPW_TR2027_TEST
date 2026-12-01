@@ -18,6 +18,10 @@ permissions:
   packages: read
   id-token: write
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   assemble-shuttle:
     runs-on: ubuntu-24.04
@@ -58,8 +62,9 @@ jobs:
           set -euo pipefail
           FLOW_MODE=shuttle-assemble /opt/opensusi/entrypoint.sh
 
-      - name: Archive Shuttle Outputs to GCS (when configured)
-        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_SUBMISSIONS_BUCKET != ''
+      - name: Archive Shuttle Outputs to GCS (optional, main only)
+        if: github.ref == 'refs/heads/main' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_SUBMISSIONS_BUCKET != ''
+        continue-on-error: true
         env:
           GCS_SUBMISSIONS_BUCKET: ${{ vars.GCS_SUBMISSIONS_BUCKET }}
         run: |

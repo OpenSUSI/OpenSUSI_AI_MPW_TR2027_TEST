@@ -18,6 +18,10 @@ concurrency:
   group: pr-signoff-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   path-governance:
     runs-on: ubuntu-24.04
@@ -97,8 +101,9 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
-      - name: Promote Verified GDSII & LVS SPICE to GCS
+      - name: Promote Verified GDSII & LVS SPICE to GCS (optional)
         if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_SUBMISSIONS_BUCKET != ''
+        continue-on-error: true
         env:
           PROJECT_ID: ${{ needs.path-governance.outputs.project_id }}
           GCS_SUBMISSIONS_BUCKET: ${{ vars.GCS_SUBMISSIONS_BUCKET }}
