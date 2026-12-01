@@ -27,6 +27,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -88,12 +89,25 @@ Mandatory rules:
 2. Read `{project_dir_rel}/docs/design-spec.md` and `{project_dir_rel}/design.yaml`.
 3. ONLY create or edit files inside `{project_dir_rel}/`. NEVER edit `.github/`, `tools/`, `.agents/`, `.gemini/`, `AGENTS.md`, `platform/`, `shuttle/`, or any other `designs/` directory.
 4. Use `tr1um_os_sc_11t__BUF_X2` (`-pin Y`) for `set_driving_cell` in `{project_dir_rel}/constraints/timing.sdc`.
-5. Run `bash platform/flow/run_all.sh --project {project_dir_rel}` and iterate on RTL, constraints, or testbench until `{project_dir_rel}/reports/summary.json` reports `"overall_status": "PASS"` across all 10 sign-off gates (`rtl_sim`, `synth`, `gl_sim`, `floorplan`, `route`, `precheck`, `drc`, `lvs`, `mdp_ip62`, `sta`).
+5. Run `bash platform/flow/run_all.sh --project {project_dir_rel} > /tmp/run_all.log 2>&1; rc=$?; tail -n 60 /tmp/run_all.log; exit $rc` and iterate on RTL, constraints, or testbench until `{project_dir_rel}/reports/summary.json` reports `"overall_status": "PASS"` across all 10 sign-off gates (`rtl_sim`, `synth`, `gl_sim`, `floorplan`, `route`, `precheck`, `drc`, `lvs`, `mdp_ip62`, `sta`).
 6. Never waive or bypass DRC, LVS, Precheck, IP62, or testbench failures.
 
 Designer instruction:
 {instruction}
 """
+
+
+def _pump_worker_logs(stream: Any, log_path: Path) -> None:
+    try:
+        with log_path.open("wb") as fp:
+            for raw in iter(stream.readline, b""):
+                fp.write(raw)
+                fp.flush()
+                line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+                if line:
+                    print(f"[worker] {line}", flush=True)
+    except Exception:
+        pass
 
 
 def start_worker(
@@ -104,8 +118,6 @@ def start_worker(
     docker_platform: str | None,
     command_timeout: str,
 ) -> tuple[subprocess.Popen[bytes], str | None]:
-    log_fp = worker_log_path.open("wb")
-
     if docker_image:
         container_name = f"opensusi-agy-worker-{os.getpid()}-{int(time.time())}"
         cmd = [
@@ -127,7 +139,9 @@ def start_worker(
         worker_env.pop("GEMINI_API_KEY", None)
         worker_env["GEMINI_ENVIRONMENT_KEY"] = env_key
         print(f"Starting zero-secret Docker worker ({container_name}) using {docker_image}...", flush=True)
-        proc = subprocess.Popen(cmd, env=worker_env, stdout=log_fp, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(cmd, env=worker_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert proc.stdout is not None
+        threading.Thread(target=_pump_worker_logs, args=(proc.stdout, worker_log_path), daemon=True).start()
         return proc, container_name
 
     cmd = [
@@ -140,7 +154,9 @@ def start_worker(
     worker_env.pop("GEMINI_API_KEY", None)
     worker_env["GEMINI_ENVIRONMENT_KEY"] = env_key
     print(f"Starting local self-hosted worker in {root}...", flush=True)
-    proc = subprocess.Popen(cmd, cwd=str(root), env=worker_env, stdout=log_fp, stderr=subprocess.STDOUT)
+    proc = subprocess.Popen(cmd, cwd=str(root), env=worker_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert proc.stdout is not None
+    threading.Thread(target=_pump_worker_logs, args=(proc.stdout, worker_log_path), daemon=True).start()
     return proc, None
 
 
@@ -286,6 +302,10 @@ def run_via_python_sse(
                     step_obj = ev.get("step") if isinstance(ev.get("step"), dict) else {}
                     if step_obj.get("type"):
                         extra = f" ({step_obj.get('type')}: {step_obj.get('name', '')})" if step_obj.get("name") else f" ({step_obj.get('type')})"
+                        args_obj = step_obj.get("arguments")
+                        if isinstance(args_obj, dict) and args_obj.get("command"):
+                            cmd_preview = str(args_obj["command"]).replace("\n", " ")[:140]
+                            extra += f" cmd={cmd_preview!r}"
                     print(f"\n[{ts}Z] SSE {ev_type}{extra}", flush=True)
 
                 if isinstance(ev.get("interaction"), dict):

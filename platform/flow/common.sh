@@ -5,6 +5,9 @@
 # ==============================================================================
 set -euo pipefail
 
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+
 FLOW_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export REPO_ROOT="$(cd "${FLOW_DIR}/../.." && pwd)"
 cd "${REPO_ROOT}"
