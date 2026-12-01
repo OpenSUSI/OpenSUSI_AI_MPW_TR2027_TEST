@@ -118,6 +118,8 @@ jobs:
             BRANCH="$(gh pr view "${ISSUE_NUM}" --json headRefName --jq '.headRefName')"
             git fetch origin "${BRANCH}"
             git checkout -B "${BRANCH}" "origin/${BRANCH}"
+            git submodule sync --recursive
+            git submodule update --init --recursive
             python3 platform/scripts/check_pr_policy.py --base origin/main --head HEAD --output-json /tmp/pr_pol.json
             PROJECT_ID="$(python3 -c 'import json; print(json.load(open("/tmp/pr_pol.json"))["project_id"])')"
             PROJECT_DIR="designs/${PROJECT_ID}"
@@ -190,13 +192,26 @@ jobs:
       # ========================================================================
       # Backend 1 (Primary): Google Antigravity Agent + Self-Hosted EDA Container
       # ========================================================================
+      - name: Authenticate to GCP Artifact Registry (if WIF configured)
+        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.harness == 'antigravity' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK for Artifact Registry Pull
+        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.harness == 'antigravity' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/setup-gcloud@v2
+
       - name: Run Google Antigravity Agent (Zero-Secret Self-Hosted EDA Container)
         if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.harness == 'antigravity'
         id: agy_job
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
-          EDA_IMAGE_OVERRIDE: ${{ vars.AGY_EDA_CONTAINER_IMAGE }}
+          GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
+          HAS_GCP_WIF: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+          EDA_IMAGE_OVERRIDE: ${{ vars.AGY_EDA_CONTAINER_IMAGE || vars.EDA_CONTAINER_IMAGE }}
           AGY_MODEL_OVERRIDE: ${{ vars.AGY_MODEL }}
           PROJECT_ID: ${{ steps.scaffold.outputs.project_id }}
           PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
@@ -226,7 +241,9 @@ jobs:
           PY
           )"
 
-          if [[ "${EDA_IMAGE}" == ghcr.io/* ]]; then
+          if [[ "${EDA_IMAGE}" == *pkg.dev/* ]]; then
+            gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+          elif [[ "${EDA_IMAGE}" == ghcr.io/* ]]; then
             echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           fi
           docker pull "${EDA_IMAGE}"
