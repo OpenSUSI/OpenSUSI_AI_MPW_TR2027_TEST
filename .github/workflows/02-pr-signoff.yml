@@ -26,6 +26,7 @@ jobs:
   path-governance:
     runs-on: ubuntu-24.04
     outputs:
+      mode: ${{ steps.policy.outputs.mode }}
       project_id: ${{ steps.policy.outputs.project_id }}
       project_dir: ${{ steps.policy.outputs.project_dir }}
     steps:
@@ -42,22 +43,55 @@ jobs:
 
       - name: Enforce PR Path & Binary Hygiene Policy
         id: policy
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
+          set -euo pipefail
           git fetch origin main
           python3 platform/scripts/check_pr_policy.py \
             --base origin/main \
             --head HEAD \
+            --pr-author "${PR_AUTHOR}" \
             --output-json /tmp/pr_policy.json
+          echo "mode=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["mode"])')" >> "$GITHUB_OUTPUT"
           echo "project_id=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["project_id"])')" >> "$GITHUB_OUTPUT"
           echo "project_dir=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["project_dir"])')" >> "$GITHUB_OUTPUT"
 
-      - name: Pre-Validate Project Schema & Pinout
+      - name: Pre-Validate Project Schema & Pinout (Design PR)
+        if: steps.policy.outputs.mode == 'design'
         run: |
           python3 platform/scripts/validate.py --project "${{ steps.policy.outputs.project_dir }}" --stage pre
+
+      - name: Validate Platform Workflows, Manifests & Merged Designs (Platform PR)
+        if: steps.policy.outputs.mode == 'platform'
+        run: |
+          set -euo pipefail
+          ruby -ryaml -e '
+            files = Dir.glob(".github/workflows/*.yml") +
+                    Dir.glob(".github/ISSUE_TEMPLATE/*.yml") +
+                    ["tools/versions.yaml"] +
+                    Dir.glob("shuttle/*.yaml")
+            files.sort.each do |f|
+              YAML.load_file(f)
+              puts "YAML OK: #{f}"
+            end
+          '
+          python3 -m py_compile platform/scripts/*.py
+          python3 - <<'PY'
+          import subprocess, sys
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_yaml
+
+          alloc = load_yaml("shuttle/allocation.yaml")
+          merged = [s["project_id"] for s in alloc.get("slots", []) if s.get("status") == "merged" and s.get("project_id")]
+          for pid in merged:
+              subprocess.check_call(["python3", "platform/scripts/validate.py", "--project", f"designs/{pid}", "--stage", "pre"])
+          PY
 
   entitlement-check:
     runs-on: ubuntu-24.04
     needs: path-governance
+    if: needs.path-governance.outputs.mode == 'design'
     steps:
       - name: Checkout PR
         uses: actions/checkout@v4
@@ -76,6 +110,7 @@ jobs:
   cleanroom-signoff:
     runs-on: ubuntu-24.04
     needs: path-governance
+    if: needs.path-governance.outputs.mode == 'design'
     container:
       image: ghcr.io/opensusi/opensusi-eda:v0.3.0
       credentials:

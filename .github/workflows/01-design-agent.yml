@@ -49,41 +49,82 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Check Participant Authorization Gate
+      - name: Check Participant Authorization Gate & Daily Rate Limit
         id: authz
         env:
+          GH_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
+          REPO: ${{ github.repository }}
           LABELS_JSON: ${{ toJson(github.event.issue.labels.*.name) }}
           HAS_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, sys
+          import json, os, subprocess, sys
+          from datetime import datetime, timezone
           sys.path.insert(0, "platform/scripts")
           from config_loader import load_yaml
 
           actor = os.environ["ACTOR"]
+          repo = os.environ["REPO"]
           labels = set(json.loads(os.environ.get("LABELS_JSON", "[]")))
           data = load_yaml("shuttle/participants.yaml")
-          allowed_users = {p["github_user"] for p in data.get("participants", []) if isinstance(p, dict)}
+          tiers = data.get("tiers", {})
+          participants = {
+              p["github_user"]: p
+              for p in data.get("participants", [])
+              if isinstance(p, dict) and p.get("github_user")
+          }
 
-          approved = (actor in allowed_users) or ("approved" in labels)
+          entry = participants.get(actor)
+          is_maintainer = bool(entry and entry.get("role") == "maintainer")
+          approved = (entry is not None) or ("approved" in labels)
           has_key = os.environ.get("HAS_GEMINI_API_KEY", "").lower() == "true"
 
+          rate_limited = False
+          if approved and not is_maintainer:
+              tier_name = (entry or {}).get("tier", "student")
+              max_per_day = int((tiers.get(tier_name) or {}).get("max_runs_per_day", 3))
+              today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+              try:
+                  out = subprocess.check_output(
+                      [
+                          "gh", "api",
+                          f"repos/{repo}/actions/workflows/01-design-agent.yml/runs?actor={actor}&created=>={today}&per_page=50",
+                          "--jq", ".total_count",
+                      ],
+                      text=True,
+                  ).strip()
+                  runs_today = int(out or "0")
+                  # Current run counts as 1; block when prior runs already reached max_per_day
+                  if runs_today > max_per_day:
+                      rate_limited = True
+                      approved = False
+              except Exception:
+                  pass
+
           print(f"approved={'true' if approved else 'false'}")
+          print(f"rate_limited={'true' if rate_limited else 'false'}")
           print(f"ready={'true' if has_key else 'false'}")
           PY
 
-      - name: Request Maintainer Approval if Unauthorized
+      - name: Request Maintainer Approval if Unauthorized or Rate-Limited
         if: steps.authz.outputs.approved != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUM: ${{ github.event.issue.number }}
+          RATE_LIMITED: ${{ steps.authz.outputs.rate_limited }}
         run: |
-          cat > /tmp/msg.md <<EOF
+          if [[ "${RATE_LIMITED}" == "true" ]]; then
+            cat > /tmp/msg.md <<EOF
+          ⏳ Daily AI design run quota reached for \`@${{ github.actor }}\` (per \`shuttle/participants.yaml\`). Please retry tomorrow UTC or ask a maintainer for assistance.
+          EOF
+          else
+            cat > /tmp/msg.md <<EOF
           ⏳ Thanks for submitting your chip design! Your GitHub account (\`@${{ github.actor }}\`) is not yet listed in \`shuttle/participants.yaml\`.
 
           A maintainer will review and add the \`approved\` label to launch the AI chip design job.
           EOF
+          fi
           gh issue comment "${ISSUE_NUM}" --body-file /tmp/msg.md
 
       - name: Resolve or Scaffold Design Branch (Supports Issues & PR Comments)
@@ -234,9 +275,10 @@ jobs:
             --model "${AGY_MODEL}" \
             --instruction "${USER_INSTRUCTION}" || AGY_RC=$?
 
-          echo "=== Running Final Deterministic 10-Gate Sign-Off Verification ==="
+          echo "=== Running Final Deterministic 10-Gate Sign-Off Verification (air-gapped) ==="
           SIGNOFF_RC=0
           docker run --rm \
+            --network=none \
             -v "${PWD}:/work" \
             -w /work \
             -e FLOW_MODE=signoff \
@@ -266,6 +308,8 @@ jobs:
           HARNESS_LABEL: ${{ steps.agy_job.outputs.harness_label }}
         run: |
           set -euo pipefail
+          # Discard any out-of-scope modifications outside designs/<project_id>/
+          git checkout -- . ":!${PROJECT_DIR}" || true
           git add "${PROJECT_DIR}"
           if ! git diff --cached --quiet; then
             git commit -m "feat(${PROJECT_ID}): AI-generated TR-1um design (${JOB_ID})"
