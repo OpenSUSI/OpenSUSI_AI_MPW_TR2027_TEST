@@ -1,5 +1,5 @@
 # ==============================================================================
-# 02-pr-signoff.yml — PR Governance + Non-AI Clean-Room Sign-Off + Entitlement
+# 02-pr-signoff.yml — PR Governance + Container-Native Clean-Room Sign-Off
 # Enforced via GitHub Branch Protection on `main`
 # ==============================================================================
 name: 02-pr-signoff
@@ -11,16 +11,22 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  packages: read
   id-token: write
 
 concurrency:
   group: pr-signoff-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   path-governance:
     runs-on: ubuntu-24.04
     outputs:
+      mode: ${{ steps.policy.outputs.mode }}
       project_id: ${{ steps.policy.outputs.project_id }}
       project_dir: ${{ steps.policy.outputs.project_dir }}
     steps:
@@ -37,22 +43,55 @@ jobs:
 
       - name: Enforce PR Path & Binary Hygiene Policy
         id: policy
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
+          set -euo pipefail
           git fetch origin main
           python3 platform/scripts/check_pr_policy.py \
             --base origin/main \
             --head HEAD \
+            --pr-author "${PR_AUTHOR}" \
             --output-json /tmp/pr_policy.json
+          echo "mode=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["mode"])')" >> "$GITHUB_OUTPUT"
           echo "project_id=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["project_id"])')" >> "$GITHUB_OUTPUT"
           echo "project_dir=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["project_dir"])')" >> "$GITHUB_OUTPUT"
 
-      - name: Pre-Validate Project Schema & Pinout
+      - name: Pre-Validate Project Schema & Pinout (Design PR)
+        if: steps.policy.outputs.mode == 'design'
         run: |
           python3 platform/scripts/validate.py --project "${{ steps.policy.outputs.project_dir }}" --stage pre
+
+      - name: Validate Platform Workflows, Manifests & Merged Designs (Platform PR)
+        if: steps.policy.outputs.mode == 'platform'
+        run: |
+          set -euo pipefail
+          ruby -ryaml -e '
+            files = Dir.glob(".github/workflows/*.yml") +
+                    Dir.glob(".github/ISSUE_TEMPLATE/*.yml") +
+                    ["tools/versions.yaml"] +
+                    Dir.glob("shuttle/*.yaml")
+            files.sort.each do |f|
+              YAML.load_file(f)
+              puts "YAML OK: #{f}"
+            end
+          '
+          python3 -m py_compile platform/scripts/*.py
+          python3 - <<'PY'
+          import subprocess, sys
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_yaml
+
+          alloc = load_yaml("shuttle/allocation.yaml")
+          merged = [s["project_id"] for s in alloc.get("slots", []) if s.get("status") == "merged" and s.get("project_id")]
+          for pid in merged:
+              subprocess.check_call(["python3", "platform/scripts/validate.py", "--project", f"designs/{pid}", "--stage", "pre"])
+          PY
 
   entitlement-check:
     runs-on: ubuntu-24.04
     needs: path-governance
+    if: needs.path-governance.outputs.mode == 'design'
     steps:
       - name: Checkout PR
         uses: actions/checkout@v4
@@ -71,109 +110,52 @@ jobs:
   cleanroom-signoff:
     runs-on: ubuntu-24.04
     needs: path-governance
+    if: needs.path-governance.outputs.mode == 'design'
+    container:
+      image: ghcr.io/opensusi/opensusi-eda:v0.3.0
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout PR (with TR-1um PDK submodule)
         uses: actions/checkout@v4
         with:
           submodules: recursive
 
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
+      - name: Run Deterministic 10-Gate Sign-Off
+        env:
+          PROJECT_DIR: ${{ needs.path-governance.outputs.project_dir }}
+        run: |
+          set -euo pipefail
+          bash platform/flow/run_all.sh --project "${PROJECT_DIR}"
 
-      - name: Authenticate to Google Cloud (when WIF configured)
-        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+      - name: Authenticate to Google Cloud (optional GCS artifact promotion)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_SUBMISSIONS_BUCKET != ''
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
-      - name: Setup Cloud SDK (when WIF configured)
-        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
-        uses: google-github-actions/setup-gcloud@v2
-
-      - name: Run Deterministic Sign-Off on GCP Cloud Batch
-        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+      - name: Promote Verified GDSII & LVS SPICE to GCS (optional)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_SUBMISSIONS_BUCKET != ''
+        continue-on-error: true
         env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-          GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
-          GCS_JOBS_BUCKET: ${{ vars.GCS_JOBS_BUCKET }}
-          GCS_SUBMISSIONS_BUCKET: ${{ vars.GCS_SUBMISSIONS_BUCKET }}
-          BATCH_SA: ${{ vars.GCP_BATCH_SERVICE_ACCOUNT }}
-          EDA_IMAGE_OVERRIDE: ${{ vars.EDA_CONTAINER_IMAGE }}
           PROJECT_ID: ${{ needs.path-governance.outputs.project_id }}
-          PROJECT_DIR: ${{ needs.path-governance.outputs.project_dir }}
+          GCS_SUBMISSIONS_BUCKET: ${{ vars.GCS_SUBMISSIONS_BUCKET }}
         run: |
           set -euo pipefail
-          JOB_ID="signoff-${PROJECT_ID//_/-}-${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}"
-          JOB_ID="$(echo "${JOB_ID}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9-]/-/g' | cut -c1-63 | sed 's/-$//')"
-          GCS_PREFIX="${GCS_JOBS_BUCKET%/}/${JOB_ID}"
+          SUB_URI="${GCS_SUBMISSIONS_BUCKET%/}/tr1um-mpw-2027test/${PROJECT_ID}/${GITHUB_SHA}"
+          gcloud storage cp -r "output/${PROJECT_ID}/gds/*" "${SUB_URI}/gds/"
+          if [[ -d "output/${PROJECT_ID}/package" ]]; then
+            gcloud storage cp -r "output/${PROJECT_ID}/package/*" "${SUB_URI}/package/"
+          fi
 
-          tar -czf /tmp/repo.tar.gz --exclude='.git' --exclude='output' .
-          gcloud storage cp /tmp/repo.tar.gz "${GCS_PREFIX}/input/repo.tar.gz"
-
-          python3 - "${GCS_PREFIX}" "${GITHUB_SHA}" <<'PY'
-          import json, os, sys
-          sys.path.insert(0, "platform/scripts")
-          from config_loader import load_yaml
-
-          gcs_prefix, sha = sys.argv[1], sys.argv[2]
-          c = load_yaml("tools/versions.yaml")["container"]
-          eda_image = os.environ.get("EDA_IMAGE_OVERRIDE") or f"{c['repository']}:{c['tag']}"
-          sub_bucket = os.environ["GCS_SUBMISSIONS_BUCKET"].rstrip("/")
-          pid = os.environ["PROJECT_ID"]
-
-          job = {
-              "taskGroups": [{
-                  "taskSpec": {
-                      "runnables": [{"container": {"imageUri": eda_image}}],
-                      "computeResource": {"cpuMilli": 4000, "memoryMib": 14336, "bootDiskMib": 30720},
-                      "maxRetryCount": 1,
-                      "maxRunDuration": "1800s",
-                      "environment": {
-                          "variables": {
-                              "FLOW_MODE": "signoff",
-                              "PROJECT_DIR": os.environ["PROJECT_DIR"],
-                              "GCS_INPUT_URI": f"{gcs_prefix}/input/repo.tar.gz",
-                              "GCS_OUTPUT_URI": f"{gcs_prefix}/output",
-                              "SUBMISSION_GCS_URI": f"{sub_bucket}/tr1um-mpw-2027test/{pid}/{sha}",
-                          }
-                      },
-                  },
-                  "taskCount": 1,
-                  "parallelism": 1,
-              }],
-              "allocationPolicy": {
-                  "instances": [{"policy": {"machineType": "e2-standard-4", "provisioningModel": "SPOT"}}],
-                  "serviceAccount": {"email": os.environ["BATCH_SA"]},
-              },
-              "logsPolicy": {"destination": "CLOUD_LOGGING"},
-          }
-          with open("/tmp/batch-signoff.json", "w", encoding="utf-8") as f:
-              json.dump(job, f, indent=2)
-          PY
-
-          gcloud batch jobs submit "${JOB_ID}" \
-            --project="${GCP_PROJECT_ID}" \
-            --location="${GCP_REGION}" \
-            --config=/tmp/batch-signoff.json
-
-          while true; do
-            STATE="$(gcloud batch jobs describe "${JOB_ID}" --project="${GCP_PROJECT_ID}" --location="${GCP_REGION}" --format='value(status.state)')"
-            echo "  Sign-Off Batch State: ${STATE}"
-            [[ "${STATE}" == "SUCCEEDED" ]] && break
-            [[ "${STATE}" == "FAILED" ]] && exit 1
-            sleep 15
-          done
-
-      - name: Fallback Local RTL & Pre-Signoff Check (when GCP WIF not yet configured)
-        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER == ''
-        run: |
-          sudo apt-get update && sudo apt-get install -y iverilog
-          eval "$(python3 platform/scripts/config_loader.py --project "${{ needs.path-governance.outputs.project_dir }}" --shell)"
-          mkdir -p "${OUTPUT_ABS_DIR}/work" "${OUTPUT_ABS_DIR}/logs"
-          iverilog -g2005 -o "${OUTPUT_ABS_DIR}/work/sim_rtl.vvp" ${DESIGN_RTL_FILES} "${DESIGN_TESTBENCH}"
-          vvp "${OUTPUT_ABS_DIR}/work/sim_rtl.vvp" | tee "${OUTPUT_ABS_DIR}/logs/rtl_sim.log"
-          grep -q "PASS:" "${OUTPUT_ABS_DIR}/logs/rtl_sim.log"
-          echo "NOTE: Full 10-gate Clean-Room Sign-Off runs on GCP Cloud Batch once WIF vars are set."
+      - name: Upload Sign-Off Reports & Layout Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: signoff-${{ needs.path-governance.outputs.project_id }}
+          path: |
+            output/${{ needs.path-governance.outputs.project_id }}/reports/
+            output/${{ needs.path-governance.outputs.project_id }}/gds/*.png
+          if-no-files-found: ignore
