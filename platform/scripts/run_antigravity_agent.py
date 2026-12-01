@@ -195,12 +195,21 @@ def run_via_gemini_api_cli(
     agent_log_path: Path,
     timeout_sec: int,
 ) -> tuple[int, str, dict[str, Any]]:
-    """Run Antigravity Agent via official `gemini-api agent run --body @req.json` (live SSE stream)."""
+    """Run Antigravity Agent via official `gemini-api agent run <prompt> --agent <id> --body @body.json`."""
+    body_only = {
+        "environment": payload["environment"],
+        "agent_config": payload["agent_config"],
+    }
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
-        json.dump(payload, tf)
+        json.dump(body_only, tf)
         req_path = Path(tf.name)
 
-    cmd = [gapi_bin, "agent", "run", "--body", f"@{req_path}"]
+    cmd = [
+        gapi_bin, "agent", "run",
+        payload["input"],
+        "--agent", payload["agent"],
+        "--body", f"@{req_path}",
+    ]
     env = dict(os.environ)
     env["GEMINI_API_KEY"] = api_key
     env.pop("GEMINI_ENVIRONMENT_KEY", None)
