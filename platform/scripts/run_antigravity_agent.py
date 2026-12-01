@@ -299,19 +299,38 @@ def main() -> None:
             raise RuntimeError(f"Missing interaction id in response: {created}")
         print(f"  Interaction ID : {interaction_id}", flush=True)
 
-        # 4. Poll until terminal status
+        # 4. Poll until terminal status (resilient to transient HTTP/socket timeouts)
         print("=== [4/4] Polling Antigravity Interaction ===", flush=True)
         deadline = time.monotonic() + args.timeout_sec
         last_status = None
         final_resp = created
+        consecutive_poll_errors = 0
 
         while True:
-            final_resp = api_request(
-                "GET",
-                f"{base}/v1beta/interactions/{interaction_id}",
-                api_key,
-                extra_headers={"Api-Revision": API_REVISION},
-            )
+            try:
+                final_resp = api_request(
+                    "GET",
+                    f"{base}/v1beta/interactions/{interaction_id}",
+                    api_key,
+                    extra_headers={"Api-Revision": API_REVISION},
+                    timeout=30,
+                )
+                consecutive_poll_errors = 0
+            except Exception as exc:
+                consecutive_poll_errors += 1
+                print(
+                    f"  [{datetime.now(timezone.utc).strftime('%H:%M:%S')}Z] "
+                    f"transient poll error ({consecutive_poll_errors}/12): {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                if consecutive_poll_errors >= 12:
+                    raise
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"Antigravity interaction {interaction_id} timed out after {args.timeout_sec}s")
+                time.sleep(args.poll_interval_sec)
+                continue
+
             status = str(final_resp.get("status", "unknown")).lower()
             if status != last_status:
                 print(f"  [{datetime.now(timezone.utc).strftime('%H:%M:%S')}Z] status={status}", flush=True)
@@ -376,6 +395,11 @@ def main() -> None:
 
     finally:
         stop_worker(worker_proc, container_name)
+        if worker_log_path.is_file():
+            wlog = worker_log_path.read_text(encoding="utf-8", errors="replace").strip()
+            if wlog:
+                print("--- Self-Hosted Worker Log (tail) ---", flush=True)
+                print(wlog[-2000:], flush=True)
         if env_id:
             try:
                 api_request("DELETE", f"{base}/v1beta/environments/{env_id}", api_key)
