@@ -299,6 +299,11 @@ def run_via_python_sse(
                         meta["usage"] = inter["usage"]
                     if inter.get("error"):
                         meta["error"] = inter["error"]
+                    if ev_type in ("interaction.complete", "interaction.completed", "error"):
+                        print(f"  status={status} usage={inter.get('usage')} error={inter.get('error')}", flush=True)
+                elif ev_type == "error" or ev.get("error"):
+                    meta["error"] = ev.get("error") or ev
+                    print(f"  SSE ERROR: {meta['error']}", flush=True)
 
                 delta = ev.get("delta")
                 if isinstance(delta, dict):
