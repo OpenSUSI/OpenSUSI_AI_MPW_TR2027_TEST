@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Derives OpenROAD-ready views directly from the official TR-1um PDK submodule
+Derives OpenROAD-ready LEF views directly from the official TR-1um PDK submodule
 (platform/pdk/tr1um/libs.ref/) into output/<project_id>/work/pdk_views/:
-  - tr1um_os_sc_11t_typ_5v0_25c.lib  (normalizes upstream tr1_os_sc_11t__ -> tr1um_os_sc_11t__)
   - tr1um_os_sc_11t_grt_m1.lef       (METAL1 signal pins + full-cell M1/VIA1 OBS for GRT)
   - tr1um_os_sc_11t_m2only.lef       (METAL2 signal pins + full-cell M1/VIA1 OBS for DRT/STA)
   - cell_info.json                   (macro widths, heights, and site counts from LEF)
+
+Liberty (libs.ref/lib/tr1um_os_sc_11t_typ_5v0_25c.lib) is consumed directly from the PDK submodule.
 
 Usage:
   python3 platform/scripts/tr1um_prep_views.py --project designs/<project_id>
@@ -26,19 +27,13 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from config_loader import load_design_and_pdk, resolve_output_dir
 
 
-def normalize_liberty(src_lib: Path, dst_lib: Path) -> dict[str, dict[str, str]]:
+def parse_liberty_pin_dirs(src_lib: Path) -> dict[str, dict[str, str]]:
     """
-    Copy Liberty from libs.ref and fix the upstream cell-prefix typo
-    (tr1_os_sc_11t__ -> tr1um_os_sc_11t__) if present.
-    Also returns {cell_name: {pin_name: 'INPUT'|'OUTPUT'|'INOUT'}} for LEF generation.
+    Parse cell signal pin directions ({cell_name: {pin_name: 'INPUT'|'OUTPUT'|'INOUT'}})
+    directly from libs.ref Liberty for OpenROAD LEF generation.
     """
     raw = src_lib.read_text(encoding="utf-8")
-    fixed = re.sub(r"\bcell\s*\(\s*tr1_os_sc_11t__", "cell (tr1um_os_sc_11t__", raw)
-    dst_lib.parent.mkdir(parents=True, exist_ok=True)
-    if not dst_lib.is_file() or dst_lib.read_text(encoding="utf-8") != fixed:
-        dst_lib.write_text(fixed, encoding="utf-8")
 
-    # Parse cell signal pin directions from normalized Liberty
     pin_dirs: dict[str, dict[str, str]] = {}
     cur_cell: str | None = None
     cur_pin: str | None = None
@@ -46,7 +41,7 @@ def normalize_liberty(src_lib: Path, dst_lib: Path) -> dict[str, dict[str, str]]
     cell_depth = -1
     pin_depth = -1
 
-    for line in fixed.splitlines():
+    for line in raw.splitlines():
         s = line.strip()
         m_cell = re.match(r"^cell\s*\(\s*([^)\s]+)\s*\)\s*\{", s)
         if m_cell:
@@ -243,19 +238,18 @@ def ensure_pdk_views(project: str | Path | None = None, root: Path = ROOT) -> di
     src_lib = root / p_views["liberty"]
     src_lef = root / p_views["cells_lef"]
 
-    dst_lib = views_dir / src_lib.name
     dst_grt = views_dir / f"{src_lef.stem}_grt_m1.lef"
     dst_drt = views_dir / f"{src_lef.stem}_m2only.lef"
     dst_info = views_dir / "cell_info.json"
 
-    pin_dirs = normalize_liberty(src_lib, dst_lib)
+    pin_dirs = parse_liberty_pin_dirs(src_lib)
     macros = parse_source_lef(src_lef)
     emit_openroad_lef(macros, pin_dirs, "METAL1", dst_grt)
     emit_openroad_lef(macros, pin_dirs, "METAL2", dst_drt)
     emit_cell_info(macros, site_w, dst_info)
 
     return {
-        "liberty": dst_lib,
+        "liberty": src_lib,
         "grt_cells_lef": dst_grt,
         "drt_cells_lef": dst_drt,
         "cell_info_json": dst_info,
@@ -267,7 +261,7 @@ def main() -> None:
     parser.add_argument("--project", default=None)
     args = parser.parse_args()
     paths = ensure_pdk_views(args.project, ROOT)
-    print(f"Prepared TR-1um PDK views in {paths['liberty'].parent}")
+    print(f"Prepared TR-1um PDK views in {paths['grt_cells_lef'].parent}")
 
 
 if __name__ == "__main__":

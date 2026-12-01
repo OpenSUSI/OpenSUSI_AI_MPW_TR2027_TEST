@@ -30,7 +30,7 @@ pdk:
   name: "tr1um"
   repo: "https://github.com/H-Ojiro/TR-1um.git"
   branch: "c4004-stdcells"
-  commit: "9fcd1c8ec630af694f78027c1e862d0f3bfd4154"
+  commit: "235040eef4d733dfabcf1b55e5d5c2378f50350d"
   profile: "platform/pdk/profiles/tr1um.yaml"
 
 skills:

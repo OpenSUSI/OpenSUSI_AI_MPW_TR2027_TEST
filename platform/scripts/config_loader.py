@@ -224,7 +224,7 @@ def export_shell_vars(root: Path, project: str | Path | None = None) -> str:
     src_cells_lef_rel = p_views.get("cells_lef", "")
     pdk_views_dir = out_dir / "work" / "pdk_views"
     if src_cells_lef_rel:
-        derived_lib = str(pdk_views_dir / Path(src_lib_rel).name) if src_lib_rel else ""
+        derived_lib = str(root / src_lib_rel) if src_lib_rel else ""
         derived_grt = str(pdk_views_dir / f"{Path(src_cells_lef_rel).stem}_grt_m1.lef")
         derived_drt = str(pdk_views_dir / f"{Path(src_cells_lef_rel).stem}_m2only.lef")
     else:
