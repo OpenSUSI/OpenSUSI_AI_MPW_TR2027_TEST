@@ -4,3 +4,4 @@
 | :---: | :---: | ---: | ---: | :--- | :--- | :--- |
 | (0,0) | TEG | -8750 | 8750 | `000_system` | `000_system` | `tr_1um_000_system_teg` |
 | (1,0) | 1 | -6250 | 8750 | `poc_alu4` | `opensusi_poc` | `tr_1um_poc_alu4` |
+| (2,0) | 2 | -3750 | 8750 | `pwm4_ctrl` | `jun1okamura` | `tr_1um_pwm4_ctrl` |

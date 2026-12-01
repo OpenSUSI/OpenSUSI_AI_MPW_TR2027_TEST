@@ -42,11 +42,11 @@ text { font-family: Arial, sans-serif; fill: #0f172a; }
 <text class="tile-meta" x="206" y="124">@opensusi_poc</text>
 <text class="tile-meta" x="206" y="142">(1,0) -6250,8750</text>
 </a>
-<a href="https://github.com/OpenSUSI/TR-1um_MPW_2027TEST/issues/new?template=new-chip-design.yml" target="_blank">
-<rect class="tile tile-fill" x="340" y="70" width="140" height="90" />
-<text class="tile-title" x="346" y="88">EMPTY</text>
-<text class="tile-sub" x="346" y="106">GDSII_FILL</text>
-<text class="tile-meta" x="346" y="124">Tile (2,0)</text>
+<a href="https://github.com/OpenSUSI/TR-1um_MPW_2027TEST/tree/main/designs/pwm4_ctrl" target="_blank">
+<rect class="tile tile-user" x="340" y="70" width="140" height="90" />
+<text class="tile-title" x="346" y="88">pwm4_ctrl</text>
+<text class="tile-sub" x="346" y="106">tr_1um_pwm4_ctrl</text>
+<text class="tile-meta" x="346" y="124">@jun1okamura</text>
 <text class="tile-meta" x="346" y="142">(2,0) -3750,8750</text>
 </a>
 <a href="https://github.com/OpenSUSI/TR-1um_MPW_2027TEST/issues/new?template=new-chip-design.yml" target="_blank">
