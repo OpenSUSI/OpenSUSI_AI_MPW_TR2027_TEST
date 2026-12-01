@@ -23,9 +23,6 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ghcr.io/opensusi/opensusi-eda:v0.3.0
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout main (with TR-1um PDK submodule)
         uses: actions/checkout@v4

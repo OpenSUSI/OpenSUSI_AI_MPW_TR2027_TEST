@@ -74,9 +74,6 @@ jobs:
     needs: path-governance
     container:
       image: ghcr.io/opensusi/opensusi-eda:v0.3.0
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout PR (with TR-1um PDK submodule)
         uses: actions/checkout@v4
