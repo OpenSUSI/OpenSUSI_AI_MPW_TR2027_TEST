@@ -280,9 +280,13 @@ def run_via_python_sse(
                     continue
 
                 ev_type = ev.get("event_type") or ev.get("type") or ""
-                if ev_type and ev_type not in ("content.delta",):
+                if ev_type and ev_type not in ("content.delta", "step.delta"):
                     ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
-                    print(f"\n[{ts}Z] SSE {ev_type}", flush=True)
+                    extra = ""
+                    step_obj = ev.get("step") if isinstance(ev.get("step"), dict) else {}
+                    if step_obj.get("type"):
+                        extra = f" ({step_obj.get('type')}: {step_obj.get('name', '')})" if step_obj.get("name") else f" ({step_obj.get('type')})"
+                    print(f"\n[{ts}Z] SSE {ev_type}{extra}", flush=True)
 
                 if isinstance(ev.get("interaction"), dict):
                     inter = ev["interaction"]
@@ -300,6 +304,11 @@ def run_via_python_sse(
                 if isinstance(delta, dict):
                     dtype = delta.get("type", "")
                     if dtype == "text" and delta.get("text"):
+                        t = str(delta["text"])
+                        sys.stdout.write(t)
+                        sys.stdout.flush()
+                        text_chunks.append(t)
+                    elif delta.get("text") and ev_type in ("content.delta", "step.delta"):
                         t = str(delta["text"])
                         sys.stdout.write(t)
                         sys.stdout.flush()
