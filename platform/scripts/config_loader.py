@@ -170,9 +170,10 @@ def load_design_and_pdk(
     base = root or repo_root()
     pdir = resolve_project_dir(project_dir, base)
     design = load_yaml(pdir / "design.yaml")
+    pdk_name = design.get("pdk", {}).get("name", "tr1um")
     pdk_profile = design.get("pdk", {}).get("profile")
-    if not pdk_profile:
-        pdk_name = design.get("pdk", {}).get("name", "tr1um")
+    # Fallback to this repository's PDK profile when omitted or using a Template-relative path
+    if not pdk_profile or not (base / pdk_profile).is_file():
         pdk_profile = f"platform/pdk/profiles/{pdk_name}.yaml"
     pdk = load_yaml(base / pdk_profile)
     return design, pdk, pdir
@@ -243,9 +244,9 @@ def export_shell_vars(root: Path, project: str | Path | None = None) -> str:
         "DESIGN_TOP_MODULE": str(d_des["top_module"]),
         "DESIGN_TOP_CELL": str(d_des["top_cell"]),
         "DESIGN_RTL_FILES": " ".join(rtl_files_resolved),
-        "DESIGN_SDC": str(pdir / d_des["constraints"]["sdc"]),
-        "DESIGN_PIN_ORDER": str(pdir / d_des["constraints"]["pin_order"]),
-        "DESIGN_TESTBENCH": str(pdir / design["verification"]["testbench"]),
+        "DESIGN_SDC": str(pdir / (d_des.get("constraints") or {}).get("sdc", "constraints/timing.sdc")),
+        "DESIGN_PIN_ORDER": str(pdir / (d_des.get("constraints") or {}).get("pin_order", "constraints/pin_order.cfg")),
+        "DESIGN_TESTBENCH": str(pdir / (design.get("verification") or {}).get("testbench", "verification/testbench/tb_top.v")),
         "DESIGN_CLOCK_PORT": str(d_tgt.get("clock_port", "clk")),
         "DESIGN_CLOCK_PERIOD_NS": str(d_tgt.get("clock_period_ns", 100.0)),
         "SIGNOFF_PRECHECK": "true" if d_sig.get("precheck", True) else "false",
