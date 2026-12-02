@@ -7,3 +7,4 @@
 | (2,0) | 2 | -3750 | 8750 | `pwm4_ctrl` | `jun1okamura` | `tr_1um_pwm4_ctrl` |
 | (3,0) | 3 | -1250 | 8750 | `spi_tx4` | `jun1okamura` | `tr_1um_spi_tx4` |
 | (4,0) | 4 | 1250 | 8750 | `cnt7seg` | `jun1okamura` | `tr_1um_cnt7seg` |
+| (5,0) | 5 | 3750 | 8750 | `tpl_alu4` | `jun1okamura` | `tr_1um_tpl_alu4` |
