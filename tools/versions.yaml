@@ -8,15 +8,17 @@ container:
   repository: "ghcr.io/opensusi/opensusi-eda"
   artifact_registry: "asia-northeast1-docker.pkg.dev/opensusi-eda-2026/eda/opensusi-eda"
   tag: "v0.4.0"
-  digest: "sha256:TBD_AFTER_V0_4_0_PUSH"
+  digest: "sha256:07dbec15b76fee87e6a638c4c9219cd3857e125e103d8b4643139110e50c8703"
   platform: "linux/amd64"
 
 ai:
-  harness: "antigravity-agent"
+  harness: "agy-cli"
+  default_auth_mode: "adc"
   agent_id: "antigravity-preview-09-2026"
   antigravity_model: "gemini-4-neon"
   max_total_tokens: 2000000
   command_timeout: "10m"
+  print_timeout: "25m"
 
 eda_tools:
   iverilog: "12.0"
