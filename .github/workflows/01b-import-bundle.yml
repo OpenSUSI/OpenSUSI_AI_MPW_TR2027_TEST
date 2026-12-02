@@ -1,0 +1,248 @@
+# ==============================================================================
+# 01b-import-bundle.yml — Pattern B Pre-built Template Bundle Ingestion -> PR
+# OpenSUSI/TR-1um_MPW_2027TEST (Coexistence with NEW-130E_MPW_template)
+#
+# Triggered by Issues using `.github/ISSUE_TEMPLATE/submit-template-bundle.yml`
+# (label: `template-submission`). Downloads & verifies SHA256 + internal manifest,
+# stages heavy binaries to GCS (optional), commits ONLY lightweight text files +
+# Pattern B `submission.json` under `designs/<project_id>/`, and opens a PR for
+# `02-pr-signoff.yml` Clean-Room GDS verification.
+# ==============================================================================
+name: 01b-import-bundle
+
+on:
+  issues:
+    types: [opened, labeled]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  packages: read
+  id-token: write
+
+concurrency:
+  group: import-bundle-issue-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  import-bundle:
+    runs-on: ubuntu-24.04
+    if: >-
+      (github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'template-submission')) ||
+      (github.event.action == 'labeled' && github.event.label.name == 'approved' && contains(github.event.issue.labels.*.name, 'template-submission'))
+
+    steps:
+      - name: Checkout main (with TR-1um PDK submodule)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check Participant Authorization Gate
+        id: authz
+        env:
+          ACTOR: ${{ github.actor }}
+          LABELS_JSON: ${{ toJson(github.event.issue.labels.*.name) }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_yaml
+
+          actor = os.environ["ACTOR"]
+          labels = set(json.loads(os.environ.get("LABELS_JSON", "[]") or "[]"))
+          data = load_yaml("shuttle/participants.yaml")
+          participants = {
+              p["github_user"]: p
+              for p in data.get("participants", [])
+              if isinstance(p, dict) and p.get("github_user")
+          }
+          approved = (actor in participants) or ("approved" in labels)
+          print(f"approved={'true' if approved else 'false'}")
+          PY
+
+      - name: Request Maintainer Approval if Unauthorized
+        if: steps.authz.outputs.approved != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+        run: |
+          cat > /tmp/msg.md <<EOF
+          ⏳ Thanks for submitting your Pattern B Template bundle! Your GitHub account (\`@${{ github.actor }}\`) is not yet listed in \`shuttle/participants.yaml\`.
+
+          A maintainer will review and add the \`approved\` label to import and verify the bundle.
+          EOF
+          gh issue comment "${ISSUE_NUM}" --body-file /tmp/msg.md
+
+      - name: Authenticate to Google Cloud (optional GCS staging)
+        if: steps.authz.outputs.approved == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_JOBS_BUCKET != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK (optional GCS staging)
+        if: steps.authz.outputs.approved == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_JOBS_BUCKET != ''
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Download, Verify & Import Pattern B Bundle
+        if: steps.authz.outputs.approved == 'true'
+        id: imp
+        env:
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          ISSUE_USER: ${{ github.event.issue.user.login }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          GCS_JOBS_BUCKET: ${{ vars.GCS_JOBS_BUCKET }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "${ISSUE_BODY}" > /tmp/issue_body.md
+
+          python3 platform/scripts/import_bundle.py \
+            --issue-number "${ISSUE_NUM}" \
+            --github-user "${ISSUE_USER}" \
+            --issue-body-file /tmp/issue_body.md \
+            --dry-run \
+            --output-json /tmp/import_meta_dry.json
+
+          PROJECT_ID="$(python3 -c 'import json; print(json.load(open("/tmp/import_meta_dry.json"))["project_id"])')"
+          BRANCH="$(python3 -c 'import json; print(json.load(open("/tmp/import_meta_dry.json"))["branch_name"])')"
+
+          git config user.name "opensusi-bot"
+          git config user.email "bot@opensusi.org"
+          if git ls-remote --exit-code --heads origin "${BRANCH}" >/dev/null 2>&1; then
+            git fetch origin "${BRANCH}"
+            git checkout -B "${BRANCH}" "origin/${BRANCH}"
+            ALLOW_FLAG="--allow-existing"
+          else
+            git checkout -b "${BRANCH}"
+            ALLOW_FLAG=""
+          fi
+
+          GCS_STAGE_URI=""
+          if [[ -n "${GCS_JOBS_BUCKET}" ]]; then
+            GCS_STAGE_URI="${GCS_JOBS_BUCKET%/}/import-issue-${ISSUE_NUM}-${PROJECT_ID}"
+          fi
+
+          python3 platform/scripts/import_bundle.py \
+            --issue-number "${ISSUE_NUM}" \
+            --github-user "${ISSUE_USER}" \
+            --issue-body-file /tmp/issue_body.md \
+            --gcs-uri "${GCS_STAGE_URI}" \
+            ${ALLOW_FLAG} \
+            --output-json /tmp/import_meta.json
+
+          python3 platform/scripts/validate.py --project "designs/${PROJECT_ID}" --stage pre
+
+          {
+            echo "project_id=${PROJECT_ID}"
+            echo "project_dir=designs/${PROJECT_ID}"
+            echo "branch=${BRANCH}"
+            echo "gcs_stage_uri=${GCS_STAGE_URI}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Stage Verified Bundle Binaries to GCS (optional)
+        if: steps.authz.outputs.approved == 'true' && steps.imp.outputs.gcs_stage_uri != '' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        continue-on-error: true
+        env:
+          PROJECT_ID: ${{ steps.imp.outputs.project_id }}
+          GCS_STAGE_URI: ${{ steps.imp.outputs.gcs_stage_uri }}
+        run: |
+          set -euo pipefail
+          gcloud storage cp -r "output/${PROJECT_ID}/gds/*" "${GCS_STAGE_URI}/gds/"
+          gcloud storage cp -r "output/${PROJECT_ID}/package/*" "${GCS_STAGE_URI}/package/"
+
+      - name: Commit Lightweight Design Metadata & Open Pull Request
+        if: steps.authz.outputs.approved == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          PROJECT_ID: ${{ steps.imp.outputs.project_id }}
+          PROJECT_DIR: ${{ steps.imp.outputs.project_dir }}
+          BRANCH: ${{ steps.imp.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git add "${PROJECT_DIR}"
+          if ! git diff --cached --quiet; then
+            git commit -m "feat(${PROJECT_ID}): import Pattern B template bundle (Issue #${ISSUE_NUM})"
+            git push -u origin "${BRANCH}"
+          fi
+
+          SUMMARY_MD="$(python3 - <<PY
+          import json
+          meta = json.load(open("/tmp/import_meta.json"))
+          s = json.load(open("${PROJECT_DIR}/reports/summary.json"))
+          m = s.get("metrics", {})
+          c = s.get("checks", {})
+          lines = [
+              "### Pattern B Template Bundle Verification",
+              f"- **Submission Mode**: \`prebuilt_bundle\`",
+              f"- **Source Repo**: {meta.get('source_repo') or '_unspecified_'} (\`{meta.get('source_ref') or 'N/A'}\`)",
+              f"- **Bundle URL**: {meta.get('bundle_url')}",
+              f"- **Bundle SHA256**: \`{meta.get('bundle_sha256')}\` ✅",
+              f"- **Full-Chip GDS SHA256**: \`{meta.get('gds_sha256')}\` ✅",
+              f"- **IP62 MDP GDS SHA256**: \`{meta.get('mdp_gds_sha256')}\` ✅",
+              "",
+              f"### Producer Sign-Off Scorecard (\`{s.get('overall_status')}\`)",
+              "| Gate | Status |",
+              "| :--- | :---: |",
+          ]
+          for k, v in c.items():
+              icon = "✅" if v == "PASS" else ("⏭️" if "SKIP" in str(v) else "❌")
+              lines.append(f"| \`{k}\` | {icon} {v} |")
+          lines += [
+              "",
+              "### PPA Telemetry (Reported by Producer)",
+              f"- **Stdcells**: {m.get('stdcell_count')} (FFs: {m.get('ff_count')}) | **Utilization**: {m.get('utilization_pct')}%",
+              f"- **STA WNS**: {m.get('sta_wns_ns')} ns | **Est. Fmax**: {m.get('est_fmax_mhz')} MHz",
+              f"- **DRC**: OpenROAD={m.get('openroad_drc')}, KLayout={m.get('klayout_drc_errors')}, IP62={m.get('ip62_drc_errors')} | **LVS**: {m.get('lvs_match')}",
+              "",
+              "> Next: \`02-pr-signoff.yml\` will independently re-verify Precheck (FILL1=0), Full-Chip DRC, Strict LVS, Clean-Room MDP LayoutDiff geometric equivalence, and IP62 Mask DRC.",
+          ]
+          print("\n".join(lines))
+          PY
+          )"
+
+          EXISTING_PR="$(gh pr list --head "${BRANCH}" --json number --jq '.[0].number // empty')"
+          if [[ -z "${EXISTING_PR}" ]]; then
+            cat > /tmp/pr_body.md <<EOF
+          Closes #${ISSUE_NUM}
+
+          ${SUMMARY_MD}
+          EOF
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "[${PROJECT_ID}] Pattern B Template Bundle Submission (Issue #${ISSUE_NUM})" \
+              --body-file /tmp/pr_body.md
+          else
+            gh pr comment "${EXISTING_PR}" --body "${SUMMARY_MD}"
+          fi
+
+      - name: Notify Issue on Import Failure
+        if: failure() && steps.authz.outputs.approved == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+        run: |
+          cat > /tmp/err.md <<EOF
+          ❌ **Pattern B Bundle Import Failed** — please inspect the workflow run logs:
+          https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          Common causes:
+          - \`bundle_url\` is not a public \`https://\` URL (or exceeds 100 MB)
+          - \`bundle_sha256\` does not match the downloaded archive
+          - \`design.yaml\` \`project.name\`, \`top_cell\`, or \`signoff.mdp.file\` mismatches \`project_id\`
+          - \`reports/summary.json\` is not \`PASS\`
+          EOF
+          gh issue comment "${ISSUE_NUM}" --body-file /tmp/err.md

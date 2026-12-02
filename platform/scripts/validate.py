@@ -76,6 +76,76 @@ def parse_verilog_top_ports(rtl_paths: list[Path], top_module: str) -> dict[str,
     return ports
 
 
+def get_submission_mode(pdir: Path) -> tuple[str, dict[str, Any]]:
+    sub_path = pdir / "submission.json"
+    if not sub_path.is_file():
+        return "rtl_source", {}
+    try:
+        sub = json.loads(sub_path.read_text(encoding="utf-8"))
+        if isinstance(sub, dict):
+            return str(sub.get("submission_mode") or "rtl_source"), sub
+    except Exception:
+        pass
+    return "rtl_source", {}
+
+
+def validate_prebuilt_submission(pdir: Path, design: dict[str, Any], sub: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+    project_id = pdir.name
+    top_cell = design.get("design", {}).get("top_cell", "")
+    lvs_enabled = bool(design.get("signoff", {}).get("lvs", {}).get("enabled", True))
+    hex64 = re.compile(r"^[0-9a-f]{64}$")
+
+    if sub.get("schema_version") != 1:
+        errors.append(f"[BUNDLE] submission.json schema_version must be 1, got {sub.get('schema_version')}")
+    if sub.get("project_id") != project_id:
+        errors.append(f"[BUNDLE] submission.json project_id '{sub.get('project_id')}' != '{project_id}'")
+    if sub.get("top_cell") != top_cell:
+        errors.append(f"[BUNDLE] submission.json top_cell '{sub.get('top_cell')}' != '{top_cell}'")
+    if sub.get("signoff_status") != "PASS":
+        errors.append(f"[BUNDLE] submission.json signoff_status must be 'PASS', got '{sub.get('signoff_status')}'")
+
+    src = sub.get("source") or {}
+    bundle_url = str(src.get("bundle_url") or "").strip()
+    gcs_uri = str(sub.get("gcs_uri") or "").strip()
+    if not (bundle_url.startswith("https://") or gcs_uri.startswith("gs://")):
+        errors.append("[BUNDLE] submission.json must provide https:// source.bundle_url or gs:// gcs_uri")
+
+    arts = sub.get("artifacts") or {}
+    req_arts = ["bundle", "gds", "mdp_gds"] + (["spice"] if lvs_enabled else [])
+    for key in req_arts:
+        entry = arts.get(key)
+        if not isinstance(entry, dict) or not entry.get("filename") or not hex64.fullmatch(str(entry.get("sha256", ""))):
+            errors.append(f"[BUNDLE] submission.json missing valid artifacts.{key} (filename + 64-hex sha256)")
+
+    summary_path = pdir / "reports/summary.json"
+    if not summary_path.is_file():
+        errors.append(f"[BUNDLE] Missing required summary report: {summary_path}")
+    else:
+        try:
+            summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            if summary.get("overall_status") != "PASS":
+                errors.append(f"[BUNDLE] reports/summary.json overall_status is '{summary.get('overall_status')}' (expected 'PASS')")
+            checks = summary.get("checks") or {}
+            req_gates = ["precheck", "drc", "mdp_ip62"] + (["lvs"] if lvs_enabled else [])
+            for gate in req_gates:
+                if checks.get(gate) != "PASS":
+                    errors.append(f"[BUNDLE] Mandatory gate '{gate}' must be PASS, got '{checks.get(gate)}'")
+            metrics = summary.get("metrics") or {}
+            if metrics.get("fill1_count", 0) != 0:
+                errors.append(f"[BUNDLE] FILL1 cells must be 0, got {metrics.get('fill1_count')}")
+            if metrics.get("klayout_drc_errors", 0) != 0:
+                errors.append(f"[BUNDLE] klayout_drc_errors must be 0, got {metrics.get('klayout_drc_errors')}")
+            if metrics.get("ip62_drc_errors", 0) != 0:
+                errors.append(f"[BUNDLE] ip62_drc_errors must be 0, got {metrics.get('ip62_drc_errors')}")
+            if lvs_enabled and metrics.get("lvs_match") is not True:
+                errors.append(f"[BUNDLE] lvs_match must be true, got {metrics.get('lvs_match')}")
+        except Exception as exc:
+            errors.append(f"[BUNDLE] Failed parsing {summary_path}: {exc}")
+
+    return errors
+
+
 def validate_pre(root: Path, project: str | None) -> list[str]:
     errors: list[str] = []
 
@@ -150,29 +220,48 @@ def validate_pre(root: Path, project: str | None) -> list[str]:
         if not rel or not (root / rel).exists():
             errors.append(f"[PDK] Missing sign-off deck '{deck_key}': {rel}")
 
-    # Project design files
-    rtl_rel = des.get("rtl_files", [])
-    if not rtl_rel:
-        errors.append("[DESIGN] design.rtl_files is empty")
-    rtl_paths = [pdir / p for p in rtl_rel]
-    for p in rtl_paths:
-        if not p.is_file():
-            errors.append(f"[DESIGN] Missing RTL file: {p}")
+    submission_mode, sub_data = get_submission_mode(pdir)
+    is_prebuilt = submission_mode == "prebuilt_bundle"
 
-    sdc_path = pdir / des.get("constraints", {}).get("sdc", "")
-    pin_path = pdir / des.get("constraints", {}).get("pin_order", "")
-    tb_path = pdir / design.get("verification", {}).get("testbench", "")
+    # Project design files
     spec_path = pdir / "docs/design-spec.md"
-    for label, p in [("design-spec.md", spec_path), ("SDC", sdc_path), ("pin_order.cfg", pin_path), ("testbench", tb_path)]:
-        if not p.is_file():
-            errors.append(f"[DESIGN] Missing {label}: {p}")
+    if not spec_path.is_file():
+        errors.append(f"[DESIGN] Missing design-spec.md: {spec_path}")
+
+    if is_prebuilt:
+        errors.extend(validate_prebuilt_submission(pdir, design, sub_data))
+
+    rtl_rel = des.get("rtl_files") or []
+    rtl_paths = [pdir / p for p in rtl_rel]
+    sdc_rel = (des.get("constraints") or {}).get("sdc", "")
+    pin_rel = (des.get("constraints") or {}).get("pin_order", "")
+    tb_rel = (design.get("verification") or {}).get("testbench", "")
+    sdc_path = (pdir / sdc_rel) if sdc_rel else None
+    pin_path = (pdir / pin_rel) if pin_rel else None
+    tb_path = (pdir / tb_rel) if tb_rel else None
+
+    if not is_prebuilt:
+        if not rtl_rel:
+            errors.append("[DESIGN] design.rtl_files is empty")
+        for p in rtl_paths:
+            if not p.is_file():
+                errors.append(f"[DESIGN] Missing RTL file: {p}")
+        for label, p in [("SDC", sdc_path), ("pin_order.cfg", pin_path), ("testbench", tb_path)]:
+            if p is None or not p.is_file():
+                errors.append(f"[DESIGN] Missing {label}: {p}")
 
     if errors:
         return errors
 
     # Cross-check RTL ports vs constraints/pin_order.cfg vs TR-1um padframe
+    # (Mandatory for rtl_source; also executed for prebuilt_bundle whenever RTL + pin_order are provided)
+    has_rtl_and_pins = bool(rtl_paths) and all(p.is_file() for p in rtl_paths) and pin_path is not None and pin_path.is_file()
+    if is_prebuilt and not has_rtl_and_pins:
+        return errors
+
     try:
         rtl_ports = parse_verilog_top_ports(rtl_paths, top_module)
+        assert pin_path is not None
         pin_entries = parse_pin_order(pin_path)
     except Exception as exc:
         errors.append(f"[PINS] {exc}")
@@ -230,6 +319,21 @@ def validate_post(root: Path, project: str | None) -> list[str]:
 
     design, _, pdir = load_design_and_pdk(project, root)
     out_dir = resolve_output_dir(pdir, root)
+    submission_mode, _ = get_submission_mode(pdir)
+    if submission_mode == "prebuilt_bundle":
+        bs_path = out_dir / "reports/bundle_signoff.json"
+        if not bs_path.is_file():
+            return [f"[SIGNOFF] Missing {bs_path} (run platform/scripts/verify_bundle.py --project {pdir.relative_to(root)} first)"]
+        bs: dict[str, Any] = json.loads(bs_path.read_text(encoding="utf-8"))
+        if bs.get("overall_status") != "PASS":
+            errors.append(f"[SIGNOFF] bundle_signoff overall_status is '{bs.get('overall_status')}' (expected 'PASS')")
+        top_cell = design["design"]["top_cell"]
+        mdp_file = design.get("signoff", {}).get("mdp", {}).get("file", f"IP62_{pdir.name}.gds")
+        for rel in (f"gds/{top_cell}.gds", f"gds/{mdp_file}"):
+            if not (out_dir / rel).is_file():
+                errors.append(f"[ARTIFACTS] Missing required verified bundle artifact: {out_dir / rel}")
+        return errors
+
     summary_path = out_dir / "reports/summary.json"
     if not summary_path.is_file():
         return [f"[SIGNOFF] Missing {summary_path} (run platform/flow/run_all.sh --project {pdir.relative_to(root)} first)"]

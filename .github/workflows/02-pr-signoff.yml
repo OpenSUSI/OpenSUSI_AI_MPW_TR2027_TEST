@@ -29,6 +29,7 @@ jobs:
       mode: ${{ steps.policy.outputs.mode }}
       project_id: ${{ steps.policy.outputs.project_id }}
       project_dir: ${{ steps.policy.outputs.project_dir }}
+      submission_mode: ${{ steps.policy.outputs.submission_mode }}
     steps:
       - name: Checkout PR (with TR-1um PDK submodule)
         uses: actions/checkout@v4
@@ -55,7 +56,13 @@ jobs:
             --output-json /tmp/pr_policy.json
           echo "mode=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["mode"])')" >> "$GITHUB_OUTPUT"
           echo "project_id=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["project_id"])')" >> "$GITHUB_OUTPUT"
-          echo "project_dir=$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["project_dir"])')" >> "$GITHUB_OUTPUT"
+          PDIR="$(python3 -c 'import json; print(json.load(open("/tmp/pr_policy.json"))["project_dir"])')"
+          echo "project_dir=${PDIR}" >> "$GITHUB_OUTPUT"
+          SUB_MODE="rtl_source"
+          if [[ -n "${PDIR}" && -f "${PDIR}/submission.json" ]]; then
+            SUB_MODE="$(python3 -c "import json; print(json.load(open('${PDIR}/submission.json')).get('submission_mode', 'rtl_source'))")"
+          fi
+          echo "submission_mode=${SUB_MODE}" >> "$GITHUB_OUTPUT"
 
       - name: Pre-Validate Project Schema & Pinout (Design PR)
         if: steps.policy.outputs.mode == 'design'
@@ -122,19 +129,27 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Run Deterministic 10-Gate Sign-Off
-        env:
-          PROJECT_DIR: ${{ needs.path-governance.outputs.project_dir }}
-        run: |
-          set -euo pipefail
-          bash platform/flow/run_all.sh --project "${PROJECT_DIR}"
-
-      - name: Authenticate to Google Cloud (optional GCS artifact promotion)
-        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_SUBMISSIONS_BUCKET != ''
+      - name: Authenticate to Google Cloud (optional GCS bundle fetch & artifact promotion)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && (vars.GCS_SUBMISSIONS_BUCKET != '' || needs.path-governance.outputs.submission_mode == 'prebuilt_bundle')
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Run Deterministic Clean-Room Sign-Off (RTL or Pattern B Bundle)
+        env:
+          PROJECT_DIR: ${{ needs.path-governance.outputs.project_dir }}
+          SUBMISSION_MODE: ${{ needs.path-governance.outputs.submission_mode }}
+        run: |
+          set -euo pipefail
+          if [[ "${SUBMISSION_MODE}" == "prebuilt_bundle" ]]; then
+            echo "=== Pattern B Clean-Room Pre-built Bundle Sign-Off (${PROJECT_DIR}) ==="
+            python3 platform/scripts/verify_bundle.py --project "${PROJECT_DIR}"
+            python3 platform/scripts/validate.py --project "${PROJECT_DIR}" --stage post
+          else
+            echo "=== Standard 10-Gate RTL-to-GDS Clean-Room Sign-Off (${PROJECT_DIR}) ==="
+            bash platform/flow/run_all.sh --project "${PROJECT_DIR}"
+          fi
 
       - name: Promote Verified GDSII & LVS SPICE to GCS (optional)
         if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_SUBMISSIONS_BUCKET != ''

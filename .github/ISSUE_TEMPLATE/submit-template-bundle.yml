@@ -1,0 +1,78 @@
+name: "Submit Pre-built Template Bundle (Pattern B)"
+description: "Submit a pre-built, signed-off MPW bundle (.tar.gz) produced by NEW-130E_MPW_template (local Docker, custom flow, or personal CI)."
+title: "[Template Bundle] <project_id>: Pattern B MPW Submission"
+labels: ["template-submission"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Submit a pre-built **Pattern B MPW Bundle** (`<top_cell>_mpw_bundle.tar.gz`) built using `OpenSUSI/NEW-130E_MPW_template` on `ghcr.io/opensusi/opensusi-eda:v0.4.0`.
+
+        **Before submitting:**
+        1. Ensure `scripts/package.py` generated `<top_cell>_mpw_bundle.tar.gz`, `submission.json`, and `SHA256SUMS.txt` with all gates `PASS`.
+        2. Publish those assets to a **GitHub Release** on your repository (permanent HTTPS URL, max 100 MB).
+        3. `01b-import-bundle.yml` will verify SHA256 digests, stage binaries, and open a PR for Clean-Room GDS Sign-Off (`02-pr-signoff.yml`) and shuttle assembly.
+
+  - type: input
+    id: project_id
+    attributes:
+      label: "Project ID"
+      description: "Lowercase alphanumeric + underscore, 3–24 chars (must match `project.name` in `design.yaml` and `tr_1um_<project_id>`)."
+      placeholder: "my_alu4"
+    validations:
+      required: true
+
+  - type: input
+    id: bundle_url
+    attributes:
+      label: "Bundle URL"
+      description: "Permanent HTTPS URL to `<top_cell>_mpw_bundle.tar.gz` (e.g. GitHub Release asset URL, max 100 MB)."
+      placeholder: "https://github.com/<owner>/<repo>/releases/download/v1.0.0/tr_1um_my_alu4_mpw_bundle.tar.gz"
+    validations:
+      required: true
+
+  - type: input
+    id: bundle_sha256
+    attributes:
+      label: "Bundle SHA256"
+      description: "64-character lowercase hexadecimal SHA256 checksum from `SHA256SUMS.txt`."
+      placeholder: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    validations:
+      required: true
+
+  - type: input
+    id: source_repo
+    attributes:
+      label: "Source Repository"
+      description: "URL of your design repository (for attribution in `USERS.md` / `USERS.svg` and traceability)."
+      placeholder: "https://github.com/<owner>/<repo>"
+    validations:
+      required: true
+
+  - type: input
+    id: source_ref
+    attributes:
+      label: "Source Ref (Optional)"
+      description: "Release tag or Git commit SHA."
+      placeholder: "v1.0.0"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: slot_size
+    attributes:
+      label: "Slot Size"
+      description: "MPW reticle slot footprint."
+      options:
+        - "1x1"
+      default: 0
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: "Notes (Optional)"
+      description: "Additional notes (e.g. custom analog/layout blocks, special review notes)."
+    validations:
+      required: false

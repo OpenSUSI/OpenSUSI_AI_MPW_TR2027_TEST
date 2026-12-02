@@ -57,6 +57,35 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
+      - name: Stage Pattern B Pre-built Bundle Designs (if any)
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_design_and_pdk, load_yaml
+
+          root = Path(".")
+          alloc = load_yaml(root / "shuttle/allocation.yaml")
+          for slot in alloc.get("slots", []):
+              pid = (slot.get("project_id") or "").strip()
+              if not pid or slot.get("status") != "merged":
+                  continue
+              sub_p = root / "designs" / pid / "submission.json"
+              if not sub_p.is_file():
+                  continue
+              sub = json.loads(sub_p.read_text(encoding="utf-8"))
+              if sub.get("submission_mode") != "prebuilt_bundle":
+                  continue
+              design, _, _ = load_design_and_pdk(f"designs/{pid}", root)
+              mdp_file = design.get("signoff", {}).get("mdp", {}).get("file", f"IP62_{pid}.gds")
+              local_mdp = root / "output" / pid / "gds" / mdp_file
+              if local_mdp.is_file():
+                  continue
+              print(f"Staging Pattern B pre-built bundle for designs/{pid}...")
+              subprocess.check_call(["python3", "platform/scripts/verify_bundle.py", "--project", f"designs/{pid}"])
+          PY
+
       - name: Run 8x8 KLayout Shuttle Assembly
         run: |
           set -euo pipefail
