@@ -16,3 +16,6 @@ slots:
   - submission_sequence: 3
     project_id: "spi_tx4"
     status: "merged"
+  - submission_sequence: 4
+    project_id: "cnt7seg"
+    status: "merged"
