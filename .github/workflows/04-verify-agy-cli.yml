@@ -79,12 +79,14 @@ jobs:
         if: (github.event_name == 'pull_request' || inputs.test_adc) && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
         continue-on-error: true
         env:
+          AGY_ADC_AUTH: "true"
           GOOGLE_CLOUD_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          GOOGLE_CLOUD_QUOTA_PROJECT: ${{ vars.GCP_PROJECT_ID }}
           GOOGLE_CLOUD_LOCATION: global
           MODEL: ${{ inputs.model || 'gemini-4-neon' }}
         run: |
           set -euo pipefail
-          echo "=== Probing agy -p with GCP ADC (GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT}) ==="
+          echo "=== Probing agy -p with GCP ADC (AGY_ADC_AUTH=true, project=${GOOGLE_CLOUD_PROJECT}) ==="
           echo "GOOGLE_APPLICATION_CREDENTIALS=${GOOGLE_APPLICATION_CREDENTIALS:-<unset>}"
           agy models || true
           agy -p "Reply with exactly: AGY_ADC_OK" \
