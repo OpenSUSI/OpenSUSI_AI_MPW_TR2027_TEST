@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-02T04:44:24.365567+00:00",
+  "project": "cnt7seg",
+  "pdk": "tr1um",
+  "top_module": "top",
+  "top_cell": "tr_1um_cnt7seg",
+  "overall_status": "PASS",
+  "checks": {
+    "rtl_sim": "PASS",
+    "synth": "PASS",
+    "gl_sim": "PASS",
+    "floorplan": "PASS",
+    "route": "PASS",
+    "precheck": "PASS",
+    "drc": "PASS",
+    "lvs": "PASS",
+    "mdp_ip62": "PASS",
+    "sta": "PASS"
+  },
+  "eda_container": {
+    "container_version": "v0.4.0",
+    "tools": {
+      "openroad": "unknown",
+      "yosys": "Yosys 0.68+post (git sha1 UNKNOWN, Release, GNU /usr/local/bin/wrapped-cc/g++ 15.2.0)",
+      "klayout": "KLayout 0.30.13",
+      "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+      "ngspice": "** ngspice-45.2 : Circuit level simulation program",
+      "python3": "Python 3.14.4",
+      "node": "not-installed",
+      "gemini_cli": "not-installed",
+      "gemini_api_cli": "gemini-api v0.5.0+fix253",
+      "agy_cli": "1.5.21",
+      "gcloud": "Google Cloud SDK 594.0.1"
+    }
+  },
+  "metrics": {
+    "stdcell_count": 57,
+    "ff_count": 4,
+    "comb_count": 53,
+    "utilization_pct": 7.47,
+    "tap2_count": 44,
+    "fill3_count": 1080,
+    "fill2_count": 34,
+    "fill1_count": 0,
+    "net_count": 62,
+    "wirelength_um": 39495,
+    "signal_vias": 240,
+    "openroad_drc": 0,
+    "klayout_drc_errors": 0,
+    "lvs_match": true,
+    "ip62_drc_errors": 0,
+    "clock_period_ns": 100.0,
+    "sta_wns_ns": 0.0,
+    "sta_tns_ns": 0.0,
+    "sta_max_slack_ns": 57.049,
+    "sta_min_slack_ns": 11.815,
+    "est_fmax_mhz": 23.28
+  }
+}
