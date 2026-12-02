@@ -6,3 +6,4 @@
 | (1,0) | 1 | -6250 | 8750 | `poc_alu4` | `opensusi_poc` | `tr_1um_poc_alu4` |
 | (2,0) | 2 | -3750 | 8750 | `pwm4_ctrl` | `jun1okamura` | `tr_1um_pwm4_ctrl` |
 | (3,0) | 3 | -1250 | 8750 | `spi_tx4` | `jun1okamura` | `tr_1um_spi_tx4` |
+| (4,0) | 4 | 1250 | 8750 | `cnt7seg` | `jun1okamura` | `tr_1um_cnt7seg` |
