@@ -13,3 +13,6 @@ slots:
   - submission_sequence: 2
     project_id: "pwm4_ctrl"
     status: "merged"
+  - submission_sequence: 3
+    project_id: "spi_tx4"
+    status: "merged"
