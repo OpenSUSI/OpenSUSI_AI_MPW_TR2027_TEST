@@ -49,12 +49,15 @@ jobs:
           agy --version
 
       - name: Test 1 — agy CLI Headless with GEMINI_API_KEY
-        if: secrets.GEMINI_API_KEY != ''
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MODEL: ${{ inputs.model || 'gemini-4-neon' }}
         run: |
           set -euo pipefail
+          if [[ -z "${GEMINI_API_KEY}" ]]; then
+            echo "SKIP: GEMINI_API_KEY not set"
+            exit 0
+          fi
           echo "=== Running agy -p (AI Studio GEMINI_API_KEY, model=${MODEL}) ==="
           agy -p "Read designs/spi_tx4/reports/summary.json and run 'yosys -V' and 'klayout -v'. Reply in 3 concise lines summarizing spi_tx4 overall_status, stdcell_count, est_fmax_mhz, and tool versions. Do not edit any files." \
             --model "${MODEL}" \
@@ -66,14 +69,14 @@ jobs:
           echo "=== Test 1 Completed ==="
 
       - name: Authenticate to Google Cloud (WIF / ADC)
-        if: inputs.test_adc && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        if: (github.event_name == 'pull_request' || inputs.test_adc) && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - name: Test 2 — agy CLI Headless with GCP Enterprise / ADC (Keyless)
-        if: inputs.test_adc && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        if: (github.event_name == 'pull_request' || inputs.test_adc) && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
         continue-on-error: true
         env:
           GOOGLE_CLOUD_PROJECT: ${{ vars.GCP_PROJECT_ID }}
