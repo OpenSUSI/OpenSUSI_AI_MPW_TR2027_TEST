@@ -1,0 +1,92 @@
+# ==============================================================================
+# 04-verify-agy-cli.yml — Manual Smoke Verification of Antigravity CLI (`agy`)
+# Tests headless `agy -p` inside native container `opensusi-eda:v0.4.0` under:
+#   1. AI Studio (`GEMINI_API_KEY` + inline `--settings '{"modelProvider":"gemini"}'`)
+#   2. GCP Enterprise / ADC (`google-github-actions/auth@v2`, keyless)
+# ==============================================================================
+name: 04-verify-agy-cli
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/04-verify-agy-cli.yml"
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Antigravity model ID"
+        required: false
+        default: "gemini-4-neon"
+      test_adc:
+        description: "Also probe GCP WIF / ADC auth (no GEMINI_API_KEY)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: read
+  id-token: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify-agy-cli:
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/opensusi/opensusi-eda:v0.4.0
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Print Container & agy CLI Versions
+        run: |
+          cat /etc/opensusi-eda-versions.json
+          agy --version
+
+      - name: Test 1 — agy CLI Headless with GEMINI_API_KEY
+        if: secrets.GEMINI_API_KEY != ''
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          MODEL: ${{ inputs.model || 'gemini-4-neon' }}
+        run: |
+          set -euo pipefail
+          echo "=== Running agy -p (AI Studio GEMINI_API_KEY, model=${MODEL}) ==="
+          agy -p "Read designs/spi_tx4/reports/summary.json and run 'yosys -V' and 'klayout -v'. Reply in 3 concise lines summarizing spi_tx4 overall_status, stdcell_count, est_fmax_mhz, and tool versions. Do not edit any files." \
+            --model "${MODEL}" \
+            --settings '{"modelProvider":"gemini"}' \
+            --dangerously-skip-permissions \
+            --output-format stream-json \
+            --print-timeout 3m \
+            | tee /tmp/agy_apikey_test.jsonl
+          echo "=== Test 1 Completed ==="
+
+      - name: Authenticate to Google Cloud (WIF / ADC)
+        if: inputs.test_adc && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - name: Test 2 — agy CLI Headless with GCP Enterprise / ADC (Keyless)
+        if: inputs.test_adc && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        continue-on-error: true
+        env:
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          GOOGLE_CLOUD_LOCATION: global
+          MODEL: ${{ inputs.model || 'gemini-4-neon' }}
+        run: |
+          set -euo pipefail
+          echo "=== Probing agy -p with GCP ADC (GOOGLE_CLOUD_PROJECT=${GOOGLE_CLOUD_PROJECT}) ==="
+          echo "GOOGLE_APPLICATION_CREDENTIALS=${GOOGLE_APPLICATION_CREDENTIALS:-<unset>}"
+          agy models || true
+          agy -p "Reply with exactly: AGY_ADC_OK" \
+            --model "${MODEL}" \
+            --dangerously-skip-permissions \
+            --output-format json \
+            --print-timeout 2m
+          echo "=== Test 2 Completed ==="
