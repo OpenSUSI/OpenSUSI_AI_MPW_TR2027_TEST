@@ -112,7 +112,7 @@ jobs:
     needs: path-governance
     if: needs.path-governance.outputs.mode == 'design'
     container:
-      image: ghcr.io/opensusi/opensusi-eda:v0.3.0
+      image: ghcr.io/opensusi/opensusi-eda:v0.4.0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
