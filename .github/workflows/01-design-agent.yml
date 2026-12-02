@@ -1,13 +1,21 @@
 # ==============================================================================
-# 01-design-agent.yml — Issue / /agy / /gemini -> Branch -> Antigravity Agent -> PR
+# 01-design-agent.yml — Issue / /agy / /gemini -> Branch -> Antigravity CLI -> PR
 # OpenSUSI/TR-1um_MPW_2027TEST (Aggregation-Site-First E2E Workflow)
 #
-# Execution Architecture:
-#   Google Antigravity Agent (`antigravity-preview-09-2026` / `gemini-4-neon`) +
-#   Self-Hosted Environment (`mode: "self_hosted"`) running inside a zero-secret
-#   `opensusi-eda:v0.3.0` Docker container (`FLOW_MODE=agy-worker`) on this runner.
-#   `GEMINI_API_KEY` stays strictly on the orchestrator host; the EDA container
-#   receives only a scoped ephemeral `GEMINI_ENVIRONMENT_KEY`.
+# Execution Modes (controlled by `vars.AGY_AUTH_MODE`, default: `auto`):
+#   1. `adc` (Default in `auto` when GCP WIF or GCP runner ADC is available):
+#      Official Google Antigravity CLI (`agy -p`, v1.5.21+) inside pinned
+#      `opensusi-eda:v0.4.0` Docker container using keyless GCP WIF / ADC
+#      (`AGY_ADC_AUTH=true`). Zero static API keys; zero GITHUB_TOKEN in container.
+#   2. `api_key`:
+#      Official `agy -p` inside `opensusi-eda:v0.4.0` using AI Studio
+#      `GEMINI_API_KEY` + `--settings '{"modelProvider":"gemini"}'`.
+#   3. `self_hosted` (Fallback in `auto` when WIF is unset & GEMINI_API_KEY is set):
+#      Interactions API (`antigravity-preview-09-2026`) + zero-secret self-hosted
+#      EDA worker (`FLOW_MODE=agy-worker`).
+#
+# Every mode is followed by an air-gapped (`--network=none`) deterministic
+# 10-gate sign-off verification (`FLOW_MODE=signoff`) before committing/opening PR.
 # ==============================================================================
 name: 01-design-agent
 
@@ -16,6 +24,47 @@ on:
     types: [opened, labeled]
   issue_comment:
     types: [created]
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: "Target project ID under designs/ (e.g. spi_tx4)"
+        required: true
+        type: string
+      branch:
+        description: "Optional existing branch to checkout (empty = stay on current ref)"
+        required: false
+        default: ""
+        type: string
+      instruction:
+        description: "Instruction for the Antigravity agent"
+        required: false
+        default: "Verify the target project reports/summary.json and confirm all 10 sign-off gates pass without unnecessary edits."
+        type: string
+      auth_mode:
+        description: "Authentication / execution mode"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - adc
+          - api_key
+          - self_hosted
+      model:
+        description: "Optional model override (empty = tools/versions.yaml)"
+        required: false
+        default: ""
+        type: string
+      sandbox:
+        description: "Enable agy --sandbox inside container"
+        required: false
+        default: false
+        type: boolean
+      push_changes:
+        description: "Commit and push changes back to target branch (false for smoke tests)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -25,22 +74,27 @@ permissions:
   id-token: write
 
 concurrency:
-  group: design-agent-issue-${{ github.event.issue.number }}
+  group: design-agent-${{ github.event.issue.number || inputs.project_id || github.run_id }}
   cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   design-agent:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.DESIGN_AGENT_RUNNER || 'ubuntu-24.04' }}
     if: >-
+      github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
       (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'approved' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
       (github.event_name == 'issue_comment' && (startsWith(github.event.comment.body, '/agy') || startsWith(github.event.comment.body, '/gemini')))
 
     steps:
-      - name: Checkout main (with TR-1um PDK submodule)
+      - name: Checkout repository (with TR-1um PDK submodule)
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
           fetch-depth: 0
           submodules: recursive
 
@@ -49,14 +103,19 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Check Participant Authorization Gate & Daily Rate Limit
+      - name: Check Participant Authorization Gate, Rate Limit & Auth Mode
         id: authz
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           ACTOR: ${{ github.actor }}
           REPO: ${{ github.repository }}
           LABELS_JSON: ${{ toJson(github.event.issue.labels.*.name) }}
           HAS_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          HAS_GCP_WIF: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          CONFIGURED_AUTH_MODE: ${{ inputs.auth_mode || vars.AGY_AUTH_MODE || 'auto' }}
+          DESIGN_AGENT_RUNNER: ${{ vars.DESIGN_AGENT_RUNNER }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os, subprocess, sys
@@ -64,9 +123,10 @@ jobs:
           sys.path.insert(0, "platform/scripts")
           from config_loader import load_yaml
 
+          event_name = os.environ["EVENT_NAME"]
           actor = os.environ["ACTOR"]
           repo = os.environ["REPO"]
-          labels = set(json.loads(os.environ.get("LABELS_JSON", "[]")))
+          labels = set(json.loads(os.environ.get("LABELS_JSON", "[]") or "[]"))
           data = load_yaml("shuttle/participants.yaml")
           tiers = data.get("tiers", {})
           participants = {
@@ -77,11 +137,13 @@ jobs:
 
           entry = participants.get(actor)
           is_maintainer = bool(entry and entry.get("role") == "maintainer")
-          approved = (entry is not None) or ("approved" in labels)
-          has_key = os.environ.get("HAS_GEMINI_API_KEY", "").lower() == "true"
+          if event_name == "workflow_dispatch":
+              approved = is_maintainer
+          else:
+              approved = (entry is not None) or ("approved" in labels)
 
           rate_limited = False
-          if approved and not is_maintainer:
+          if approved and not is_maintainer and event_name != "workflow_dispatch":
               tier_name = (entry or {}).get("tier", "student")
               max_per_day = int((tiers.get(tier_name) or {}).get("max_runs_per_day", 3))
               today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -95,20 +157,48 @@ jobs:
                       text=True,
                   ).strip()
                   runs_today = int(out or "0")
-                  # Current run counts as 1; block when prior runs already reached max_per_day
                   if runs_today > max_per_day:
                       rate_limited = True
                       approved = False
               except Exception:
                   pass
 
+          has_key = os.environ.get("HAS_GEMINI_API_KEY", "").lower() == "true"
+          has_wif = os.environ.get("HAS_GCP_WIF", "").lower() == "true"
+          gcp_project = os.environ.get("GCP_PROJECT_ID", "").strip()
+          runner = os.environ.get("DESIGN_AGENT_RUNNER", "").strip()
+          has_adc = bool(gcp_project) and (has_wif or (bool(runner) and runner != "ubuntu-24.04"))
+
+          req_mode = (os.environ.get("CONFIGURED_AUTH_MODE") or "auto").strip().lower()
+          execution_mode = "unconfigured"
+          ready = False
+
+          if req_mode == "adc":
+              execution_mode = "agy-cli-adc"
+              ready = has_adc
+          elif req_mode == "api_key":
+              execution_mode = "agy-cli-apikey"
+              ready = has_key
+          elif req_mode == "self_hosted":
+              execution_mode = "self_hosted"
+              ready = has_key
+          else:
+              # auto: prefer keyless GCP WIF / ADC first, fallback to zero-secret self_hosted
+              if has_adc:
+                  execution_mode = "agy-cli-adc"
+                  ready = True
+              elif has_key:
+                  execution_mode = "self_hosted"
+                  ready = True
+
           print(f"approved={'true' if approved else 'false'}")
           print(f"rate_limited={'true' if rate_limited else 'false'}")
-          print(f"ready={'true' if has_key else 'false'}")
+          print(f"ready={'true' if ready else 'false'}")
+          print(f"execution_mode={execution_mode}")
           PY
 
       - name: Request Maintainer Approval if Unauthorized or Rate-Limited
-        if: steps.authz.outputs.approved != 'true'
+        if: github.event_name != 'workflow_dispatch' && steps.authz.outputs.approved != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUM: ${{ github.event.issue.number }}
@@ -127,21 +217,46 @@ jobs:
           fi
           gh issue comment "${ISSUE_NUM}" --body-file /tmp/msg.md
 
-      - name: Resolve or Scaffold Design Branch (Supports Issues & PR Comments)
+      - name: Fail if Unauthorized on workflow_dispatch
+        if: github.event_name == 'workflow_dispatch' && (steps.authz.outputs.approved != 'true' || steps.authz.outputs.ready != 'true')
+        run: |
+          echo "ERROR: workflow_dispatch requires maintainer authorization and configured auth (approved=${{ steps.authz.outputs.approved }}, ready=${{ steps.authz.outputs.ready }}, mode=${{ steps.authz.outputs.execution_mode }})." >&2
+          exit 1
+
+      - name: Resolve or Scaffold Design Branch (Issues, PR Comments & Dispatch)
         if: steps.authz.outputs.approved == 'true'
         id: scaffold
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           ISSUE_NUM: ${{ github.event.issue.number }}
           ISSUE_USER: ${{ github.event.issue.user.login }}
           ISSUE_BODY: ${{ github.event.issue.body }}
           IS_PR_COMMENT: ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request != null }}
+          DISPATCH_PROJECT_ID: ${{ inputs.project_id }}
+          DISPATCH_BRANCH: ${{ inputs.branch }}
         run: |
           set -euo pipefail
           git config user.name "opensusi-bot"
           git config user.email "bot@opensusi.org"
 
-          if [[ "${IS_PR_COMMENT}" == "true" ]]; then
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            PROJECT_ID="${DISPATCH_PROJECT_ID}"
+            PROJECT_DIR="designs/${PROJECT_ID}"
+            if [[ -n "${DISPATCH_BRANCH}" ]]; then
+              BRANCH="${DISPATCH_BRANCH}"
+              git fetch origin "${BRANCH}"
+              git checkout -B "${BRANCH}" "origin/${BRANCH}"
+              git submodule sync --recursive
+              git submodule update --init --recursive
+            else
+              BRANCH="${GITHUB_REF_NAME}"
+            fi
+            if [[ ! -d "${PROJECT_DIR}" ]]; then
+              echo "ERROR: Project directory '${PROJECT_DIR}' does not exist on branch '${BRANCH}'." >&2
+              exit 1
+            fi
+          elif [[ "${IS_PR_COMMENT}" == "true" ]]; then
             BRANCH="$(gh pr view "${ISSUE_NUM}" --json headRefName --jq '.headRefName')"
             git fetch origin "${BRANCH}"
             git checkout -B "${BRANCH}" "origin/${BRANCH}"
@@ -187,59 +302,86 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Notify Issue/PR (Branch Ready)
-        if: steps.authz.outputs.approved == 'true'
+        if: github.event_name != 'workflow_dispatch' && steps.authz.outputs.approved == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUM: ${{ github.event.issue.number }}
           BRANCH: ${{ steps.scaffold.outputs.branch }}
           PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
           READY: ${{ steps.authz.outputs.ready }}
+          EXECUTION_MODE: ${{ steps.authz.outputs.execution_mode }}
         run: |
           if [[ "${READY}" == "true" ]]; then
+            case "${EXECUTION_MODE}" in
+              agy-cli-adc)
+                MODE_DESC="**Google Antigravity CLI (\`agy\`)** via **Keyless GCP WIF / ADC** (\`AGY_ADC_AUTH=true\`, zero static API keys)"
+                ;;
+              agy-cli-apikey)
+                MODE_DESC="**Google Antigravity CLI (\`agy\`)** via AI Studio (\`GEMINI_API_KEY\`)"
+                ;;
+              *)
+                MODE_DESC="**Google Antigravity Agent** (\`self_hosted\` zero-secret EDA container)"
+                ;;
+            esac
             cat > /tmp/msg.md <<EOF
           🚀 Design branch \`${BRANCH}\` ready (\`${PROJECT_DIR}/\`).
 
-          Launching **Google Antigravity Agent** (\`self_hosted\` zero-secret EDA container) with pinned \`tools/versions.yaml\`, \`AGENTS.md\`, and \`.agents/skills/\`...
+          Launching ${MODE_DESC} with pinned \`tools/versions.yaml\`, \`AGENTS.md\`, and \`.agents/skills/\`...
           EOF
           else
             cat > /tmp/msg.md <<EOF
           ✅ Branch \`${BRANCH}\` and scaffold \`${PROJECT_DIR}/\` are ready.
 
-          ⚠️ **\`GEMINI_API_KEY\` is not configured.** Add repository secret \`GEMINI_API_KEY\` to enable the **Antigravity Agent**.
+          ⚠️ **AI authentication is not configured.** Configure GCP WIF variables (\`GCP_WORKLOAD_IDENTITY_PROVIDER\`, \`GCP_SERVICE_ACCOUNT\`, \`GCP_PROJECT_ID\`) for keyless \`agy\` ADC, or add \`GEMINI_API_KEY\` secret.
           EOF
           fi
           gh issue comment "${ISSUE_NUM}" --body-file /tmp/msg.md
 
-      - name: Authenticate to GCP Artifact Registry (optional, when using pkg.dev override)
-        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.ready == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && contains(vars.AGY_EDA_CONTAINER_IMAGE || vars.EDA_CONTAINER_IMAGE, 'pkg.dev')
+      - name: Authenticate to Google Cloud (Keyless WIF / ADC)
+        if: >-
+          steps.authz.outputs.approved == 'true' &&
+          steps.authz.outputs.ready == 'true' &&
+          vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+          (steps.authz.outputs.execution_mode == 'agy-cli-adc' || contains(vars.AGY_EDA_CONTAINER_IMAGE || vars.EDA_CONTAINER_IMAGE, 'pkg.dev'))
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - name: Setup Cloud SDK (optional, when using pkg.dev override)
-        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.ready == 'true' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && contains(vars.AGY_EDA_CONTAINER_IMAGE || vars.EDA_CONTAINER_IMAGE, 'pkg.dev')
+        if: >-
+          steps.authz.outputs.approved == 'true' &&
+          steps.authz.outputs.ready == 'true' &&
+          vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' &&
+          contains(vars.AGY_EDA_CONTAINER_IMAGE || vars.EDA_CONTAINER_IMAGE, 'pkg.dev')
         uses: google-github-actions/setup-gcloud@v2
 
-      - name: Run Google Antigravity Agent (Zero-Secret Self-Hosted EDA Container)
+      - name: Resolve Pinned Container Image & Model & Pull Image
         if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.ready == 'true'
-        id: agy_job
+        id: runtime
         env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EVENT_NAME: ${{ github.event_name }}
           GITHUB_TOKEN: ${{ github.token }}
           GCP_REGION: ${{ vars.GCP_REGION || 'asia-northeast1' }}
           EDA_IMAGE_OVERRIDE: ${{ vars.AGY_EDA_CONTAINER_IMAGE || vars.EDA_CONTAINER_IMAGE }}
-          AGY_MODEL_OVERRIDE: ${{ vars.AGY_MODEL }}
+          AGY_MODEL_OVERRIDE: ${{ inputs.model || vars.AGY_MODEL }}
           PROJECT_ID: ${{ steps.scaffold.outputs.project_id }}
-          PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
-          ISSUE_NUM: ${{ github.event.issue.number }}
-          USER_INSTRUCTION: ${{ github.event_name == 'issue_comment' && github.event.comment.body || 'Implement the chip design from docs/design-spec.md and achieve PASS across all 10 sign-off gates.' }}
+          ISSUE_NUM: ${{ github.event.issue.number || 0 }}
         run: |
           set -euo pipefail
           JOB_ID="agy-${PROJECT_ID//_/-}-i${ISSUE_NUM}-${GITHUB_RUN_NUMBER}"
 
-          # Resolve pinned container & model from origin/main (never stale PR branch)
-          git show origin/main:tools/versions.yaml > /tmp/main_versions.yaml
+          # For Issue/PR runs always trust origin/main; for workflow_dispatch allow testing PR branch
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            cp tools/versions.yaml /tmp/main_versions.yaml
+            cp platform/scripts/run_agy_cli.py /tmp/run_agy_cli.py
+            cp platform/scripts/run_antigravity_agent.py /tmp/run_antigravity_agent.py
+          else
+            git show origin/main:tools/versions.yaml > /tmp/main_versions.yaml
+            git show origin/main:platform/scripts/run_agy_cli.py > /tmp/run_agy_cli.py
+            git show origin/main:platform/scripts/run_antigravity_agent.py > /tmp/run_antigravity_agent.py
+          fi
+
           EDA_IMAGE="$(python3 - <<'PY'
           import os, sys
           sys.path.insert(0, "platform/scripts")
@@ -257,6 +399,14 @@ jobs:
           print(os.environ.get("AGY_MODEL_OVERRIDE") or m["ai"].get("antigravity_model", "gemini-4-neon"))
           PY
           )"
+          PRINT_TIMEOUT="$(python3 - <<'PY'
+          import sys
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_yaml
+          m = load_yaml("/tmp/main_versions.yaml")
+          print(m["ai"].get("print_timeout", "25m"))
+          PY
+          )"
 
           if [[ "${EDA_IMAGE}" == *pkg.dev/* ]]; then
             gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
@@ -265,16 +415,98 @@ jobs:
           fi
           docker pull "${EDA_IMAGE}"
 
-          # Always use latest orchestrator script from origin/main
-          git show origin/main:platform/scripts/run_antigravity_agent.py > /tmp/run_antigravity_agent.py
+          {
+            echo "job_id=${JOB_ID}"
+            echo "eda_image=${EDA_IMAGE}"
+            echo "agy_model=${AGY_MODEL}"
+            echo "print_timeout=${PRINT_TIMEOUT}"
+          } >> "$GITHUB_OUTPUT"
 
+      - name: Run Antigravity CLI (Keyless GCP WIF / ADC — Zero Static API Keys)
+        if: >-
+          steps.authz.outputs.approved == 'true' &&
+          steps.authz.outputs.ready == 'true' &&
+          steps.authz.outputs.execution_mode == 'agy-cli-adc'
+        id: agy_adc
+        env:
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          GOOGLE_CLOUD_QUOTA_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          GOOGLE_CLOUD_LOCATION: global
+          EDA_IMAGE: ${{ steps.runtime.outputs.eda_image }}
+          AGY_MODEL: ${{ steps.runtime.outputs.agy_model }}
+          PRINT_TIMEOUT: ${{ steps.runtime.outputs.print_timeout }}
+          AGY_SANDBOX: ${{ inputs.sandbox == true || vars.AGY_SANDBOX == 'true' }}
+          PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
+          USER_INSTRUCTION: ${{ github.event_name == 'workflow_dispatch' && inputs.instruction || (github.event_name == 'issue_comment' && github.event.comment.body || 'Implement the chip design from docs/design-spec.md and achieve PASS across all 10 sign-off gates.') }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [[ "${AGY_SANDBOX}" == "true" ]]; then
+            EXTRA_ARGS+=(--sandbox)
+          fi
           AGY_RC=0
-          python3 /tmp/run_antigravity_agent.py \
+          python3 /tmp/run_agy_cli.py \
             --project "${PROJECT_DIR}" \
             --docker-image "${EDA_IMAGE}" \
+            --auth-mode adc \
             --model "${AGY_MODEL}" \
-            --instruction "${USER_INSTRUCTION}" || AGY_RC=$?
+            --print-timeout "${PRINT_TIMEOUT}" \
+            --gcp-project "${GOOGLE_CLOUD_PROJECT}" \
+            --instruction "${USER_INSTRUCTION}" \
+            "${EXTRA_ARGS[@]}" || AGY_RC=$?
+          echo "agy_rc=${AGY_RC}" >> "$GITHUB_OUTPUT"
+          echo "harness_label=Antigravity CLI (Keyless GCP WIF ADC · ${AGY_MODEL})" >> "$GITHUB_OUTPUT"
 
+      - name: Run Antigravity Agent (API Key / Self-Hosted Fallback)
+        if: >-
+          steps.authz.outputs.approved == 'true' &&
+          steps.authz.outputs.ready == 'true' &&
+          (steps.authz.outputs.execution_mode == 'agy-cli-apikey' || steps.authz.outputs.execution_mode == 'self_hosted')
+        id: agy_fallback
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EXECUTION_MODE: ${{ steps.authz.outputs.execution_mode }}
+          EDA_IMAGE: ${{ steps.runtime.outputs.eda_image }}
+          AGY_MODEL: ${{ steps.runtime.outputs.agy_model }}
+          PRINT_TIMEOUT: ${{ steps.runtime.outputs.print_timeout }}
+          AGY_SANDBOX: ${{ inputs.sandbox == true || vars.AGY_SANDBOX == 'true' }}
+          PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
+          USER_INSTRUCTION: ${{ github.event_name == 'workflow_dispatch' && inputs.instruction || (github.event_name == 'issue_comment' && github.event.comment.body || 'Implement the chip design from docs/design-spec.md and achieve PASS across all 10 sign-off gates.') }}
+        run: |
+          set -euo pipefail
+          AGY_RC=0
+          if [[ "${EXECUTION_MODE}" == "agy-cli-apikey" ]]; then
+            EXTRA_ARGS=()
+            if [[ "${AGY_SANDBOX}" == "true" ]]; then
+              EXTRA_ARGS+=(--sandbox)
+            fi
+            python3 /tmp/run_agy_cli.py \
+              --project "${PROJECT_DIR}" \
+              --docker-image "${EDA_IMAGE}" \
+              --auth-mode api_key \
+              --model "${AGY_MODEL}" \
+              --print-timeout "${PRINT_TIMEOUT}" \
+              --instruction "${USER_INSTRUCTION}" \
+              "${EXTRA_ARGS[@]}" || AGY_RC=$?
+            echo "harness_label=Antigravity CLI (AI Studio · ${AGY_MODEL})" >> "$GITHUB_OUTPUT"
+          else
+            python3 /tmp/run_antigravity_agent.py \
+              --project "${PROJECT_DIR}" \
+              --docker-image "${EDA_IMAGE}" \
+              --model "${AGY_MODEL}" \
+              --instruction "${USER_INSTRUCTION}" || AGY_RC=$?
+            echo "harness_label=Antigravity Agent (self_hosted · ${AGY_MODEL})" >> "$GITHUB_OUTPUT"
+          fi
+          echo "agy_rc=${AGY_RC}" >> "$GITHUB_OUTPUT"
+
+      - name: Run Final Deterministic 10-Gate Sign-Off (Air-Gapped)
+        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.ready == 'true'
+        id: signoff
+        env:
+          EDA_IMAGE: ${{ steps.runtime.outputs.eda_image }}
+          PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
+        run: |
+          set -euo pipefail
           echo "=== Running Final Deterministic 10-Gate Sign-Off Verification (air-gapped) ==="
           SIGNOFF_RC=0
           docker run --rm \
@@ -289,23 +521,37 @@ jobs:
           if [[ "${SIGNOFF_RC}" -ne 0 ]]; then
             STATE="FAILED"
           fi
-
-          echo "job_id=${JOB_ID}" >> "$GITHUB_OUTPUT"
           echo "state=${STATE}" >> "$GITHUB_OUTPUT"
-          echo "harness_label=Antigravity Agent (${AGY_MODEL})" >> "$GITHUB_OUTPUT"
+          echo "signoff_rc=${SIGNOFF_RC}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Agent Telemetry & Sign-Off Reports
+        if: always() && steps.scaffold.outputs.project_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: design-agent-${{ steps.scaffold.outputs.project_id }}-${{ github.run_number }}
+          path: |
+            output/${{ steps.scaffold.outputs.project_id }}/reports/
+            output/${{ steps.scaffold.outputs.project_id }}/logs/agy_cli.jsonl
+            output/${{ steps.scaffold.outputs.project_id }}/logs/antigravity_agent.log
+            designs/${{ steps.scaffold.outputs.project_id }}/reports/summary.json
+          if-no-files-found: ignore
 
       - name: Commit Design Outputs & Open/Update Pull Request
-        if: steps.authz.outputs.approved == 'true' && steps.authz.outputs.ready == 'true'
+        if: >-
+          steps.authz.outputs.approved == 'true' &&
+          steps.authz.outputs.ready == 'true' &&
+          (github.event_name != 'workflow_dispatch' || inputs.push_changes == true)
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
           ISSUE_NUM: ${{ github.event.issue.number }}
           IS_PR_COMMENT: ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request != null }}
           PROJECT_ID: ${{ steps.scaffold.outputs.project_id }}
           PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
           BRANCH: ${{ steps.scaffold.outputs.branch }}
-          JOB_ID: ${{ steps.agy_job.outputs.job_id }}
-          JOB_STATE: ${{ steps.agy_job.outputs.state }}
-          HARNESS_LABEL: ${{ steps.agy_job.outputs.harness_label }}
+          JOB_ID: ${{ steps.runtime.outputs.job_id }}
+          JOB_STATE: ${{ steps.signoff.outputs.state }}
+          HARNESS_LABEL: ${{ steps.agy_adc.outputs.harness_label || steps.agy_fallback.outputs.harness_label }}
         run: |
           set -euo pipefail
           # Discard any out-of-scope modifications outside designs/<project_id>/
@@ -314,6 +560,11 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "feat(${PROJECT_ID}): AI-generated TR-1um design (${JOB_ID})"
             git push origin "${BRANCH}"
+          fi
+
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "workflow_dispatch push complete (skipping Issue/PR comment)."
+            exit 0
           fi
 
           OVERALL="UNKNOWN"
@@ -374,4 +625,14 @@ jobs:
           ${SUMMARY_MD}
           EOF
             gh pr comment "${TARGET_NUM}" --body-file /tmp/pr_comment.md
+          fi
+
+      - name: Verify workflow_dispatch Result
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          AGY_RC="${{ steps.agy_adc.outputs.agy_rc || steps.agy_fallback.outputs.agy_rc || '1' }}"
+          SIGNOFF_RC="${{ steps.signoff.outputs.signoff_rc || '1' }}"
+          echo "workflow_dispatch summary: agy_rc=${AGY_RC}, signoff_rc=${SIGNOFF_RC}"
+          if [[ "${AGY_RC}" != "0" || "${SIGNOFF_RC}" != "0" ]]; then
+            exit 1
           fi
