@@ -12,7 +12,7 @@ flow_driver: "tr1um_2m"
 upstream:
   repo: "https://github.com/H-Ojiro/TR-1um.git"
   ref: "c4004-stdcells"
-  commit: "9fcd1c8ec630af694f78027c1e862d0f3bfd4154"
+  commit: "235040eef4d733dfabcf1b55e5d5c2378f50350d"
   dir: "libs.tech"
 
 technology:
@@ -61,9 +61,8 @@ views:
   cells_lef: "platform/pdk/tr1um/libs.ref/lef/tr1um_os_sc_11t.lef"
   stdcell_gds: "platform/pdk/tr1um/libs.ref/gds/tr1um_os_sc_11t.gds"
   primitives_v: "platform/pdk/tr1um/libs.ref/verilog/tr1um_os_sc_11t.v"
-  stdcell_spice_dir: "platform/pdk/tr1um/libs.ref/simulation"
+  stdcell_spice_dir: "platform/pdk/tr1um/libs.ref/spice"
   # Minimal OpenROAD / LVS adapter collateral (not shipped in upstream PDK)
-  stdcell_spice_supplement: "platform/pdk/profiles/tr1um_collateral/spice/tr1um_os_sc_11t_missing4.spice"
   pad_spice: "platform/pdk/profiles/tr1um_collateral/spice/oss_esd_pads.spice"
   tech_lef: "platform/pdk/profiles/tr1um_collateral/openroad/TR-1um_tech_clean.lef"
   dffe_map: "platform/pdk/profiles/tr1um_collateral/openroad/dffe_map.v"
