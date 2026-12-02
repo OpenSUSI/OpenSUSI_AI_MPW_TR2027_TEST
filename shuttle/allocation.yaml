@@ -19,3 +19,6 @@ slots:
   - submission_sequence: 4
     project_id: "cnt7seg"
     status: "merged"
+  - submission_sequence: 5
+    project_id: "tpl_alu4"
+    status: "merged"
