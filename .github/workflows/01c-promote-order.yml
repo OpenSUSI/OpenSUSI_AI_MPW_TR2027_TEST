@@ -1,0 +1,219 @@
+# ==============================================================================
+# 01c-promote-order.yml — Unified Order-Backed Formal PR Generator (Route A & B)
+# OpenSUSI/TR-1um_MPW_2027TEST
+#
+# Triggered via workflow_dispatch from https://portal.opensusi.org after verifying
+# a confirmed Wix order_id + couponCode via GitHub OAuth + Firestore transaction.
+#
+# Supports mixed-mode shuttle routes under unified `designs/ord_<id>/`:
+#   - ai_issue        (Route B): Promotes trial branch RTL/constraints -> designs/<project_id>/
+#   - custom_url      (Route A): Custom GDSII from GitHub Actions Run URL
+#   - prebuilt_bundle (Route A): Pattern B `*_mpw_bundle.tar.gz` from Release URL
+# ==============================================================================
+name: 01c-promote-order
+
+on:
+  workflow_dispatch:
+    inputs:
+      order_id:
+        description: "Confirmed Wix Order ID (e.g. ORD-261002-UVF8WX-01)"
+        required: true
+        type: string
+      project_id:
+        description: "Normalized order project ID (e.g. ord_261002_uvf8wx_01)"
+        required: true
+        type: string
+      github_user:
+        description: "Claiming GitHub username (from OAuth)"
+        required: true
+        type: string
+      submission_mode:
+        description: "Submission route"
+        required: true
+        type: choice
+        options:
+          - ai_issue
+          - custom_url
+          - prebuilt_bundle
+      source_issue:
+        description: "Route B: Trial Issue number"
+        required: false
+        default: ""
+        type: string
+      source_url:
+        description: "Route A: GitHub Actions Run URL or Pattern B Release tarball URL"
+        required: false
+        default: ""
+        type: string
+      bundle_sha256:
+        description: "Route A (Pattern B): Expected SHA256 hex"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: read
+  id-token: write
+
+concurrency:
+  group: promote-order-${{ inputs.project_id }}
+  cancel-in-progress: false
+
+jobs:
+  promote-to-pr:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Authenticate to Google Cloud (WIF ID Token for Portal attach-pr)
+        id: gcp_auth
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.ENTITLEMENT_API_URL != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: id_token
+          id_token_audience: ${{ vars.ENTITLEMENT_API_URL }}
+
+      - name: Prepare Order Branch (`order/<project_id>`)
+        id: prep
+        env:
+          ORDER_ID: ${{ inputs.order_id }}
+          PROJECT_ID: ${{ inputs.project_id }}
+          GITHUB_USER: ${{ inputs.github_user }}
+          SUBMISSION_MODE: ${{ inputs.submission_mode }}
+          SOURCE_ISSUE: ${{ inputs.source_issue }}
+          SOURCE_URL: ${{ inputs.source_url }}
+          BUNDLE_SHA256: ${{ inputs.bundle_sha256 }}
+        run: |
+          set -euo pipefail
+          BRANCH="order/${PROJECT_ID}"
+          git config user.name "opensusi-bot"
+          git config user.email "bot@opensusi.org"
+
+          git checkout -B "${BRANCH}" origin/main
+          mkdir -p "designs/${PROJECT_ID}"
+
+          if [[ "${SUBMISSION_MODE}" == "ai_issue" ]]; then
+            echo "=== Route B: Promoting AI Trial Issue #${SOURCE_ISSUE} -> designs/${PROJECT_ID} ==="
+            TRIAL_REF="$(git ls-remote --heads origin "refs/heads/trial/issue-${SOURCE_ISSUE}*" "refs/heads/design/issue-${SOURCE_ISSUE}-*" | head -n1 | awk '{print $2}' | sed 's|refs/heads/||')"
+            if [[ -z "${TRIAL_REF}" ]]; then
+              echo "ERROR: No trial branch found for Issue #${SOURCE_ISSUE}" >&2
+              exit 1
+            fi
+            git fetch origin "${TRIAL_REF}"
+            SRC_DIR="$(git ls-tree -d --name-only "origin/${TRIAL_REF}" designs | head -n1)"
+            if [[ -z "${SRC_DIR}" ]]; then
+              echo "ERROR: No designs/* directory found on ${TRIAL_REF}" >&2
+              exit 1
+            fi
+            rm -rf "designs/${PROJECT_ID}"
+            mkdir -p "designs/${PROJECT_ID}"
+            git archive "origin/${TRIAL_REF}" "${SRC_DIR}" | tar -x --strip-components=2 -C "designs/${PROJECT_ID}"
+
+            python3 - <<'PY'
+            import os, re
+            from pathlib import Path
+            pid = os.environ["PROJECT_ID"]
+            oid = os.environ["ORDER_ID"]
+            dy = Path(f"designs/{pid}/design.yaml")
+            txt = dy.read_text(encoding="utf-8")
+            txt = re.sub(r'(?m)^(\s*name:\s*).*$', rf'\1"{pid}"', txt, count=1)
+            txt = re.sub(r'(?m)^(\s*top_cell:\s*).*$', rf'\1"tr_1um_{pid}"', txt, count=1)
+            txt = re.sub(r'(?m)^(\s*file:\s*).*IP62_.*$', rf'\1"IP62_{pid}.gds"', txt)
+            dy.write_text(txt, encoding="utf-8")
+            print(f"Updated design.yaml for official order_id={oid} (project_id={pid})")
+            PY
+          else
+            echo "=== Route A (${SUBMISSION_MODE}): Recording submission metadata for ${PROJECT_ID} ==="
+            python3 - <<'PY'
+            import json, os
+            from datetime import datetime, timezone
+            from pathlib import Path
+            pid = os.environ["PROJECT_ID"]
+            oid = os.environ["ORDER_ID"]
+            mode = os.environ["SUBMISSION_MODE"]
+            url = os.environ["SOURCE_URL"]
+            sha = os.environ.get("BUNDLE_SHA256", "")
+            user = os.environ["GITHUB_USER"]
+            pdir = Path(f"designs/{pid}")
+            (pdir / "docs").mkdir(parents=True, exist_ok=True)
+            (pdir / "docs/design-spec.md").write_text(
+                f"# {pid} ({oid})\n\n- Submitted via: `{mode}`\n- Claimed by: `@{user}`\n- Source URL: {url}\n",
+                encoding="utf-8",
+            )
+            (pdir / "design.yaml").write_text(
+                f'schema_version: 1\nproject:\n  name: "{pid}"\n  order_id: "{oid}"\n  slot_size: "1x1"\n'
+                f'pdk:\n  name: "tr1um"\ndesign:\n  top_module: "top"\n  top_cell: "tr_1um_{pid}"\n'
+                f'signoff:\n  mdp:\n    file: "IP62_{pid}.gds"\n',
+                encoding="utf-8",
+            )
+            (pdir / "submission.json").write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "submission_mode": mode,
+                    "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "shuttle_id": "tr1um-mpw-2027test",
+                    "order_id": oid,
+                    "project_id": pid,
+                    "top_cell": f"tr_1um_{pid}",
+                    "claimed_by_github": user,
+                    "source": {"url": url, "bundle_sha256": sha},
+                }, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            PY
+          fi
+
+          git add "designs/${PROJECT_ID}"
+          if ! git diff --cached --quiet; then
+            git commit -m "feat(${PROJECT_ID}): formal TO submission for ${ORDER_ID} (${SUBMISSION_MODE}) by @${GITHUB_USER}"
+          fi
+          git push --force-with-lease -u origin "${BRANCH}"
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+
+      - name: Open or Update Formal PR & Attach PR Number in OpenSUSI_MPW_Portal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.prep.outputs.branch }}
+          ORDER_ID: ${{ inputs.order_id }}
+          PROJECT_ID: ${{ inputs.project_id }}
+          GITHUB_USER: ${{ inputs.github_user }}
+          SUBMISSION_MODE: ${{ inputs.submission_mode }}
+          ENTITLEMENT_API_URL: ${{ vars.ENTITLEMENT_API_URL }}
+          ENTITLEMENT_ID_TOKEN: ${{ steps.gcp_auth.outputs.id_token }}
+        run: |
+          set -euo pipefail
+          EXISTING_PR="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "${EXISTING_PR}" ]]; then
+            PR_NUM="${EXISTING_PR}"
+            gh pr comment "${PR_NUM}" --body "🔄 Updated submission for \`${ORDER_ID}\` (\`${SUBMISSION_MODE}\`) by @${GITHUB_USER}."
+          else
+            PR_URL="$(gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "[TO] ${ORDER_ID} (${PROJECT_ID}) — ${SUBMISSION_MODE} (@${GITHUB_USER})" \
+              --body "Formal MPW shuttle submission bound to confirmed Wix order \`${ORDER_ID}\`.\n\n- **Project ID**: \`${PROJECT_ID}\`\n- **Route**: \`${SUBMISSION_MODE}\`\n- **Claimed by**: @${GITHUB_USER}\n\nClean-Room Sign-Off and Entitlement checks will run automatically.")"
+            PR_NUM="${PR_URL##*/}"
+          fi
+          echo "Formal PR #${PR_NUM} ready."
+
+          if [[ -n "${ENTITLEMENT_API_URL:-}" && -n "${ENTITLEMENT_ID_TOKEN:-}" ]]; then
+            curl -fsSL -X POST "${ENTITLEMENT_API_URL%/}/v1/entitlements/attach-pr" \
+              -H "Authorization: Bearer ${ENTITLEMENT_ID_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "{\"order_id\":\"${ORDER_ID}\",\"pr_number\":${PR_NUM}}"
+          fi

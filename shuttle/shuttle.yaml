@@ -55,8 +55,8 @@ xy_mark:
 # Phase 2: mode = "firestore_strict" (enforce Wix-paid slot bound to PR)
 entitlement:
   mode: "mock_pass"
-  api_url: ""
-  portal_url: ""
+  api_url: "https://portal.opensusi.org"
+  portal_url: "https://portal.opensusi.org/claim"
 
 gcp:
   project_id: "opensusi-eda-platform"

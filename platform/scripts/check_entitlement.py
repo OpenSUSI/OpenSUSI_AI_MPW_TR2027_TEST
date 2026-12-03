@@ -28,6 +28,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="OpenSUSI Shuttle Slot Entitlement Checker")
     parser.add_argument("--project", required=True, help="Project directory (e.g. designs/poc_alu4)")
     parser.add_argument("--pr-number", type=int, default=0)
+    parser.add_argument("--pr-author", default=os.environ.get("PR_AUTHOR", ""))
     args = parser.parse_args()
 
     root = repo_root()
@@ -53,7 +54,12 @@ def main() -> None:
         if not api_url:
             print("ERROR: entitlement.mode=firestore_strict requires entitlement.api_url", file=sys.stderr)
             sys.exit(1)
-        url = f"{api_url}/v1/entitlements/verify?shuttle_id={shuttle_id}&project_id={project_id}&pr_number={args.pr_number}&slot_size={slot_size}"
+        url = (
+            f"{api_url}/v1/entitlements/verify"
+            f"?shuttle_id={shuttle_id}&project_id={project_id}&pr_number={args.pr_number}&slot_size={slot_size}"
+        )
+        if args.pr_author.strip():
+            url += f"&pr_author={args.pr_author.strip()}"
         req = urllib.request.Request(url, method="GET")
         token = os.environ.get("ENTITLEMENT_ID_TOKEN", "")
         if token:
