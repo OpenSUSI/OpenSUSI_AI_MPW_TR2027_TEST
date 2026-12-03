@@ -115,67 +115,75 @@ jobs:
               exit 1
             fi
             git fetch origin "${TRIAL_REF}"
-            SRC_DIR="$(git ls-tree -d --name-only "origin/${TRIAL_REF}" designs | head -n1)"
+            SRC_DIR="$(git diff --name-only "origin/main...origin/${TRIAL_REF}" -- designs/ | cut -d/ -f1-2 | sort -u | head -n1 || true)"
             if [[ -z "${SRC_DIR}" ]]; then
-              echo "ERROR: No designs/* directory found on ${TRIAL_REF}" >&2
+              # Fallback: derive from branch suffix (e.g. design/issue-1-pwm4_ctrl -> designs/pwm4_ctrl)
+              SUFFIX="${TRIAL_REF##*-}"
+              if git ls-tree -d --name-only "origin/${TRIAL_REF}" "designs/${SUFFIX}" | grep -q .; then
+                SRC_DIR="designs/${SUFFIX}"
+              fi
+            fi
+            if [[ -z "${SRC_DIR}" ]]; then
+              echo "ERROR: No designs/<id> directory found on ${TRIAL_REF}" >&2
               exit 1
             fi
+            echo "Copying ${SRC_DIR} from origin/${TRIAL_REF} -> designs/${PROJECT_ID}"
             rm -rf "designs/${PROJECT_ID}"
             mkdir -p "designs/${PROJECT_ID}"
             git archive "origin/${TRIAL_REF}" "${SRC_DIR}" | tar -x --strip-components=2 -C "designs/${PROJECT_ID}"
 
-            python3 - <<'PY'
-            import os, re
-            from pathlib import Path
-            pid = os.environ["PROJECT_ID"]
-            oid = os.environ["ORDER_ID"]
-            dy = Path(f"designs/{pid}/design.yaml")
-            txt = dy.read_text(encoding="utf-8")
-            txt = re.sub(r'(?m)^(\s*name:\s*).*$', rf'\1"{pid}"', txt, count=1)
-            txt = re.sub(r'(?m)^(\s*top_cell:\s*).*$', rf'\1"tr_1um_{pid}"', txt, count=1)
-            txt = re.sub(r'(?m)^(\s*file:\s*).*IP62_.*$', rf'\1"IP62_{pid}.gds"', txt)
-            dy.write_text(txt, encoding="utf-8")
-            print(f"Updated design.yaml for official order_id={oid} (project_id={pid})")
-            PY
+            python3 -c '
+          import os, re
+          from pathlib import Path
+          pid = os.environ["PROJECT_ID"]
+          oid = os.environ["ORDER_ID"]
+          dy = Path(f"designs/{pid}/design.yaml")
+          txt = dy.read_text(encoding="utf-8")
+          txt = re.sub(r"(?m)^(\s*name:\s*).*$", rf"\1\"{pid}\"", txt, count=1)
+          txt = re.sub(r"(?m)^(\s*top_cell:\s*).*$", rf"\1\"tr_1um_{pid}\"", txt, count=1)
+          txt = re.sub(r"(?m)^(\s*file:\s*).*IP62_.*$", rf"\1\"IP62_{pid}.gds\"", txt)
+          dy.write_text(txt, encoding="utf-8")
+          print(f"Updated design.yaml for official order_id={oid} (project_id={pid})")
+          '
           else
             echo "=== Route A (${SUBMISSION_MODE}): Recording submission metadata for ${PROJECT_ID} ==="
-            python3 - <<'PY'
-            import json, os
-            from datetime import datetime, timezone
-            from pathlib import Path
-            pid = os.environ["PROJECT_ID"]
-            oid = os.environ["ORDER_ID"]
-            mode = os.environ["SUBMISSION_MODE"]
-            url = os.environ["SOURCE_URL"]
-            sha = os.environ.get("BUNDLE_SHA256", "")
-            user = os.environ["GITHUB_USER"]
-            pdir = Path(f"designs/{pid}")
-            (pdir / "docs").mkdir(parents=True, exist_ok=True)
-            (pdir / "docs/design-spec.md").write_text(
-                f"# {pid} ({oid})\n\n- Submitted via: `{mode}`\n- Claimed by: `@{user}`\n- Source URL: {url}\n",
-                encoding="utf-8",
-            )
-            (pdir / "design.yaml").write_text(
-                f'schema_version: 1\nproject:\n  name: "{pid}"\n  order_id: "{oid}"\n  slot_size: "1x1"\n'
-                f'pdk:\n  name: "tr1um"\ndesign:\n  top_module: "top"\n  top_cell: "tr_1um_{pid}"\n'
-                f'signoff:\n  mdp:\n    file: "IP62_{pid}.gds"\n',
-                encoding="utf-8",
-            )
-            (pdir / "submission.json").write_text(
-                json.dumps({
-                    "schema_version": 1,
-                    "submission_mode": mode,
-                    "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-                    "shuttle_id": "tr1um-mpw-2027test",
-                    "order_id": oid,
-                    "project_id": pid,
-                    "top_cell": f"tr_1um_{pid}",
-                    "claimed_by_github": user,
-                    "source": {"url": url, "bundle_sha256": sha},
-                }, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            PY
+            python3 -c '
+          import json, os
+          from datetime import datetime, timezone
+          from pathlib import Path
+          pid = os.environ["PROJECT_ID"]
+          oid = os.environ["ORDER_ID"]
+          mode = os.environ["SUBMISSION_MODE"]
+          url = os.environ["SOURCE_URL"]
+          sha = os.environ.get("BUNDLE_SHA256", "")
+          user = os.environ["GITHUB_USER"]
+          pdir = Path(f"designs/{pid}")
+          (pdir / "docs").mkdir(parents=True, exist_ok=True)
+          (pdir / "docs/design-spec.md").write_text(
+              f"# {pid} ({oid})\n\n- Submitted via: `{mode}`\n- Claimed by: `@{user}`\n- Source URL: {url}\n",
+              encoding="utf-8",
+          )
+          (pdir / "design.yaml").write_text(
+              f"schema_version: 1\nproject:\n  name: \"{pid}\"\n  order_id: \"{oid}\"\n  slot_size: \"1x1\"\n"
+              f"pdk:\n  name: \"tr1um\"\ndesign:\n  top_module: \"top\"\n  top_cell: \"tr_1um_{pid}\"\n"
+              f"signoff:\n  mdp:\n    file: \"IP62_{pid}.gds\"\n",
+              encoding="utf-8",
+          )
+          (pdir / "submission.json").write_text(
+              json.dumps({
+                  "schema_version": 1,
+                  "submission_mode": mode,
+                  "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+                  "shuttle_id": "tr1um-mpw-2027test",
+                  "order_id": oid,
+                  "project_id": pid,
+                  "top_cell": f"tr_1um_{pid}",
+                  "claimed_by_github": user,
+                  "source": {"url": url, "bundle_sha256": sha},
+              }, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          '
           fi
 
           git add "designs/${PROJECT_ID}"
