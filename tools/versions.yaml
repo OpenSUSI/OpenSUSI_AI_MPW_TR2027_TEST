@@ -31,9 +31,9 @@ eda_tools:
 
 pdk:
   name: "tr1um"
-  repo: "https://github.com/H-Ojiro/TR-1um.git"
-  branch: "c4004-stdcells"
-  commit: "235040eef4d733dfabcf1b55e5d5c2378f50350d"
+  repo: "https://github.com/OpenSUSI/TR-1um.git"
+  branch: "dev"
+  commit: "0e8e5ad38b3fc2e5d6fcc19deb3751a461585302"
   profile: "platform/pdk/profiles/tr1um.yaml"
 
 skills:
