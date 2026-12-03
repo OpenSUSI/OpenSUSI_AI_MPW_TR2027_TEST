@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Pattern B Pre-built Bundle Importer for OpenSUSI Aggregation Site (TR-1um_MPW_2027TEST).
+Pattern B Pre-built Bundle Importer for OpenSUSI Aggregation Site (OpenSUSI_AI_MPW_TR2027_TEST).
 
 Parses a structured GitHub Issue Form (`submit-template-bundle.yml`), downloads and
 cryptographically verifies `<top_cell>_mpw_bundle.tar.gz`, stages binary artifacts into

@@ -1,5 +1,5 @@
 # ==============================================================================
-# OpenSUSI MPW Shuttle Manifest — TR-1um_MPW_2027TEST
+# OpenSUSI MPW Shuttle Manifest — OpenSUSI_AI_MPW_TR2027_TEST
 # Reticle layout, TEG/FILL, corner logos, and XY marks follow OpenSUSI_MPW_TR2026
 # ==============================================================================
 schema_version: 1
@@ -7,7 +7,7 @@ schema_version: 1
 shuttle:
   id: "tr1um-mpw-2027test"
   name: "OpenSUSI TR-1um MPW 2027 Test Shuttle"
-  repository: "OpenSUSI/TR-1um_MPW_2027TEST"
+  repository: "OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST"
   status: "e2e_poc"
   top_cell: "AGGREGATED_TOP"
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # Shared environment, --project parser, tool discovery, and config loader
-# for platform/flow/*.sh (OpenSUSI/TR-1um_MPW_2027TEST Aggregation Site)
+# for platform/flow/*.sh (OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST Aggregation Site)
 # ==============================================================================
 set -euo pipefail
 

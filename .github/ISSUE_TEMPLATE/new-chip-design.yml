@@ -1,12 +1,12 @@
 name: "New TR-1um Chip Design"
-description: "Start a new AI-assisted chip design project on the OpenSUSI TR-1um_MPW_2027TEST shuttle."
+description: "Start a new AI-assisted chip design project on the OpenSUSI OpenSUSI_AI_MPW_TR2027_TEST shuttle."
 title: "[Chip Design] <project_id>: <short title>"
 labels: ["chip-design"]
 body:
   - type: markdown
     attributes:
       value: |
-        Welcome to **OpenSUSI/TR-1um_MPW_2027TEST**!
+        Welcome to **OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST**!
         Submitting this issue automatically creates a design branch (`design/issue-<N>-<project_id>`),
         launches **Google Antigravity Agent** inside the pinned `opensusi-eda` container with `AGENTS.md` and `.agents/skills/` recipes,
         and opens a Pull Request once sign-off completes.

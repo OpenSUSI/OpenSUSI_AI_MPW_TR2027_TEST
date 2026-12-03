@@ -1,6 +1,6 @@
 # ==============================================================================
 # 01c-promote-order.yml — Unified Order-Backed Formal PR Generator (Route A & B)
-# OpenSUSI/TR-1um_MPW_2027TEST
+# OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST
 #
 # Triggered via workflow_dispatch from https://portal.opensusi.org after verifying
 # a confirmed Wix order_id + couponCode via GitHub OAuth + Firestore transaction.

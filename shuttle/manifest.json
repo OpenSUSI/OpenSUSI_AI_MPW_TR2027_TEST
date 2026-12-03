@@ -3,7 +3,7 @@
   "generated_at_utc": "2026-12-03T05:25:18.444182+00:00",
   "shuttle_id": "tr1um-mpw-2027test",
   "shuttle_name": "OpenSUSI TR-1um MPW 2027 Test Shuttle",
-  "repository": "OpenSUSI/TR-1um_MPW_2027TEST",
+  "repository": "OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST",
   "top_cell": "AGGREGATED_TOP",
   "grid": {
     "x": 8,

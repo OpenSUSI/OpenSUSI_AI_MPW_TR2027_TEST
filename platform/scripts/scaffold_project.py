@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Parses a structured GitHub Issue Form body (new-chip-design.yml) and scaffolds
-designs/<project_id>/ for the OpenSUSI Aggregation Site (TR-1um_MPW_2027TEST).
+designs/<project_id>/ for the OpenSUSI Aggregation Site (OpenSUSI_AI_MPW_TR2027_TEST).
 
 Usage:
   python3 platform/scripts/scaffold_project.py \

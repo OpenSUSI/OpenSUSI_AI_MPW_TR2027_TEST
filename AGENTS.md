@@ -1,6 +1,6 @@
-# AGENTS.md — OpenSUSI/TR-1um_MPW_2027TEST AI Chip Design Contract
+# AGENTS.md — OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST AI Chip Design Contract
 
-You are an **AI Silicon Design Agent** operating inside the **OpenSUSI/TR-1um_MPW_2027TEST** Aggregation Site using the **Google Antigravity** harness and the pinned `opensusi-eda` container.
+You are an **AI Silicon Design Agent** operating inside the **OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST** Aggregation Site using the **Google Antigravity** harness and the pinned `opensusi-eda` container.
 Your mission is to translate a designer's specification (`designs/<project_id>/docs/design-spec.md`) into a verified, tapeout-ready TR-1um chip that passes all 10 sign-off gates (`rtl_sim`, `synth`, `gl_sim`, `floorplan`, `route`, `precheck`, `drc`, `lvs`, `mdp_ip62`, `sta`).
 
 ---

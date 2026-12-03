@@ -33,7 +33,7 @@ if [[ -z "${PROJECT_ARG}" ]]; then
 fi
 
 echo "========================================================================"
-echo " OpenSUSI TR-1um_MPW_2027TEST — Full EDA Pipeline (${PROJECT_ARG})"
+echo " OpenSUSI OpenSUSI_AI_MPW_TR2027_TEST — Full EDA Pipeline (${PROJECT_ARG})"
 echo "========================================================================"
 
 python3 platform/scripts/verify_tool_versions.py || true

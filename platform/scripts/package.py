@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-MPW Submission Packager for OpenSUSI Aggregation Site (TR-1um_MPW_2027TEST).
+MPW Submission Packager for OpenSUSI Aggregation Site (OpenSUSI_AI_MPW_TR2027_TEST).
 1. Bundles signed-off GDSII, LVS netlist, MDP GDSII, reports, and design.yaml
    into output/<project_id>/package/<top_cell>_mpw_bundle.tar.gz.
 2. Writes lightweight designs/<project_id>/submission.json (SHA256 digests +

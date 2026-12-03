@@ -13,7 +13,7 @@ case "${PDK_FLOW_DRIVER}" in
         python3 platform/scripts/tr1um_place.py --project "${PROJECT_DIR}" 2>&1 | tee "${OUTPUT_ABS_DIR}/logs/floorplan.log"
         ;;
     *)
-        echo "ERROR: Unsupported flow_driver '${PDK_FLOW_DRIVER}' in TR-1um_MPW_2027TEST." >&2
+        echo "ERROR: Unsupported flow_driver '${PDK_FLOW_DRIVER}' in OpenSUSI_AI_MPW_TR2027_TEST." >&2
         exit 1
         ;;
 esac

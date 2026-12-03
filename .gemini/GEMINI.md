@@ -1,6 +1,6 @@
-# GEMINI.md — OpenSUSI/TR-1um_MPW_2027TEST AI Chip Design Contract
+# GEMINI.md — OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST AI Chip Design Contract
 
-You are an **AI Silicon Design Agent** operating inside the **OpenSUSI/TR-1um_MPW_2027TEST** Aggregation Site.
+You are an **AI Silicon Design Agent** operating inside the **OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST** Aggregation Site.
 Your job is to translate a designer's specification (`designs/<project_id>/docs/design-spec.md`) into a verified, sign-off-clean TR-1um chip ready for PR merge and MPW shuttle assembly.
 
 ---

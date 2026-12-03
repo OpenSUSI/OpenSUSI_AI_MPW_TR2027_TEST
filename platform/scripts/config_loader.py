@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Multi-project configuration loader for OpenSUSI Aggregation Site (TR-1um_MPW_2027TEST).
+Multi-project configuration loader for OpenSUSI Aggregation Site (OpenSUSI_AI_MPW_TR2027_TEST).
 Zero external dependencies required (uses PyYAML if installed, else built-in parser).
 
 Usage:

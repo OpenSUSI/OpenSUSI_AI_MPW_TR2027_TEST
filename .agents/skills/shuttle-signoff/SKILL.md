@@ -1,6 +1,6 @@
 ---
 name: shuttle-signoff
-description: End-to-end 10-gate sign-off execution, telemetry verification, and Pull Request readiness checklist for TR-1um_MPW_2027TEST.
+description: End-to-end 10-gate sign-off execution, telemetry verification, and Pull Request readiness checklist for OpenSUSI_AI_MPW_TR2027_TEST.
 tool: shuttle-signoff
 tool_version: "1.0"
 ---

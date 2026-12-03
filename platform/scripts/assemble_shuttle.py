@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Official OpenSUSI TR-1um 8x8 MPW Shuttle Reticle Assembler (TR-1um_MPW_2027TEST).
+Official OpenSUSI TR-1um 8x8 MPW Shuttle Reticle Assembler (OpenSUSI_AI_MPW_TR2027_TEST).
 Follows OpenSUSI/OpenSUSI_MPW_TR2026 assembly rules:
   - 8x8 tile grid (2500.0 x 2500.0 um pitch, layout centered at (0, 0))
   - Tile 0 (col=0, row=0): System TEG (IP62_wladek60.gds)
@@ -284,7 +284,7 @@ def write_users_md(manifest: dict[str, Any], out_path: Path) -> None:
 def write_users_svg(manifest: dict[str, Any], out_path: Path) -> None:
     gx = int(manifest["grid"]["x"])
     gy = int(manifest["grid"]["y"])
-    repo = manifest.get("repository", "OpenSUSI/TR-1um_MPW_2027TEST")
+    repo = manifest.get("repository", "OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST")
     width = ROW_LABEL_W + MARGIN * 2 + gx * TILE_W
     height = HEADER_H + MARGIN * 2 + gy * TILE_H
 

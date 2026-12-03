@@ -11,7 +11,7 @@ project:
   author: "Jun-ichi Okamura"
   github_user: "jun1okamura"
   slot_size: "1x1"
-  description: "End-to-end Pattern B pre-built bundle submission from NEW-130E_MPW_template into TR-1um_MPW_2027TEST 8x8 MPW shuttle."
+  description: "End-to-end Pattern B pre-built bundle submission from NEW-130E_MPW_template into OpenSUSI_AI_MPW_TR2027_TEST 8x8 MPW shuttle."
 
 # Active PDK selection (Choose ONE target PDK mounted under pdk/<name>/)
 # pdk.profile is optional and auto-resolved per repository (1:1 compatible with Aggregation Site)

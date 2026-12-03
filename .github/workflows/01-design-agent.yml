@@ -1,6 +1,6 @@
 # ==============================================================================
 # 01-design-agent.yml — Issue / /agy / /gemini -> Branch -> Antigravity CLI -> PR
-# OpenSUSI/TR-1um_MPW_2027TEST (Aggregation-Site-First E2E Workflow)
+# OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST (Aggregation-Site-First E2E Workflow)
 #
 # Execution Modes (controlled by `vars.AGY_AUTH_MODE`, default: `auto`):
 #   1. `adc` (Default in `auto` when GCP WIF or GCP runner ADC is available):

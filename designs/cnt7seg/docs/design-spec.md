@@ -14,7 +14,7 @@
 
 #### Overview
 A compact, breadboard-ready **4-bit Synchronous Up/Down Hexadecimal Counter with 7-Segment LED Decoder** targeting the TR-1um 1.0 um 2-metal CMOS process (`OSS_FRAME_GIO` 16-pad frame).
-Designed as the 4th chip on the `TR-1um_MPW_2027TEST` 8×8 shuttle and the first zero-shot chip synthesized end-to-end by **Keyless Antigravity CLI (`agy` + GCP WIF `AGY_ADC_AUTH=true`)**.
+Designed as the 4th chip on the `OpenSUSI_AI_MPW_TR2027_TEST` 8×8 shuttle and the first zero-shot chip synthesized end-to-end by **Keyless Antigravity CLI (`agy` + GCP WIF `AGY_ADC_AUTH=true`)**.
 
 #### Ports (14 scalar signal pins + VDD/VSS)
 - `clk` (IN, 1 bit): System clock (10 MHz target, 100 ns period, rising-edge triggered)
