@@ -242,6 +242,9 @@ def main() -> None:
         ]
         if lvs_netlist_only:
             lvs_cmd.extend(["-rd", "netlist_only=true"])
+        cir_text = (gds_dir / f"{top_cell}.cir").read_text(encoding="utf-8", errors="replace")
+        if " NMOSE " in cir_text and " MNE " not in cir_text:
+            lvs_cmd.extend(["-rd", "spice_format=lvs"])
         lvs_out = run_cmd(lvs_cmd, logs_dir / "lvs.log")
         lvs_match = (
             ("Netlists match" in lvs_out or "Congratulations! Netlists match." in lvs_out)

@@ -1,7 +1,7 @@
 # ==============================================================================
 # OpenSUSI TR-1um PDK Profile (Aggregation Site Platform Profile)
 # Reference: OpenSUSI TR-1um 1.0 um CMOS, 2-Metal (M1/M2), 5.0 V
-# Standard Cell Library: tr1um_os_sc_11t (from H-Ojiro/TR-1um c4004-stdcells)
+# Standard Cell Library: tr1um_os_sc_11t (from OpenSUSI/TR-1um dev)
 # ==============================================================================
 
 name: "tr1um"
@@ -10,9 +10,9 @@ status: "active_poc"
 flow_driver: "tr1um_2m"
 
 upstream:
-  repo: "https://github.com/H-Ojiro/TR-1um.git"
-  ref: "c4004-stdcells"
-  commit: "235040eef4d733dfabcf1b55e5d5c2378f50350d"
+  repo: "https://github.com/OpenSUSI/TR-1um.git"
+  ref: "dev"
+  commit: "0e8e5ad38b3fc2e5d6fcc19deb3751a461585302"
   dir: "libs.tech"
 
 technology:
@@ -56,12 +56,12 @@ synthesis:
   tie_cells_supported: false
 
 views:
-  # Official standard cell library views directly from TR-1um submodule (libs.ref/)
-  liberty: "platform/pdk/tr1um/libs.ref/lib/tr1um_os_sc_11t_typ_5v0_25c.lib"
-  cells_lef: "platform/pdk/tr1um/libs.ref/lef/tr1um_os_sc_11t.lef"
-  stdcell_gds: "platform/pdk/tr1um/libs.ref/gds/tr1um_os_sc_11t.gds"
-  primitives_v: "platform/pdk/tr1um/libs.ref/verilog/tr1um_os_sc_11t.v"
-  stdcell_spice_dir: "platform/pdk/tr1um/libs.ref/spice"
+  # Official standard cell library views directly from OpenSUSI/TR-1um submodule (libs.ref/tr1um_os_sc_11t/)
+  liberty: "platform/pdk/tr1um/libs.ref/tr1um_os_sc_11t/lib/tr1um_os_sc_11t_typ_5v0_25c.lib"
+  cells_lef: "platform/pdk/tr1um/libs.ref/tr1um_os_sc_11t/lef/tr1um_os_sc_11t.lef"
+  stdcell_gds: "platform/pdk/tr1um/libs.ref/tr1um_os_sc_11t/gds/tr1um_os_sc_11t.gds"
+  primitives_v: "platform/pdk/tr1um/libs.ref/tr1um_os_sc_11t/verilog/tr1um_os_sc_11t.v"
+  stdcell_spice_dir: "platform/pdk/tr1um/libs.ref/tr1um_os_sc_11t/spice"
   # Minimal OpenROAD / LVS adapter collateral (not shipped in upstream PDK)
   pad_spice: "platform/pdk/profiles/tr1um_collateral/spice/oss_esd_pads.spice"
   tech_lef: "platform/pdk/profiles/tr1um_collateral/openroad/TR-1um_tech_clean.lef"
