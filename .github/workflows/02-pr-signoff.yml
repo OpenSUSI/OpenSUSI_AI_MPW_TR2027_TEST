@@ -152,13 +152,18 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
-      - name: Run Deterministic Clean-Room Sign-Off (RTL or Pattern B Bundle)
+      - name: Run Deterministic Clean-Room Sign-Off (Custom GDSII, RTL, or Bundle)
         env:
           PROJECT_DIR: ${{ needs.path-governance.outputs.project_dir }}
           SUBMISSION_MODE: ${{ needs.path-governance.outputs.submission_mode }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if [[ "${SUBMISSION_MODE}" == "prebuilt_bundle" ]]; then
+          if [[ "${SUBMISSION_MODE}" == "custom_url" ]]; then
+            echo "=== Method 1: Custom GDSII (GitHub Actions Run URL) Clean-Room Sign-Off (${PROJECT_DIR}) ==="
+            python3 platform/scripts/verify_custom_gds.py --project "${PROJECT_DIR}"
+            python3 platform/scripts/validate.py --project "${PROJECT_DIR}" --stage post
+          elif [[ "${SUBMISSION_MODE}" == "prebuilt_bundle" ]]; then
             echo "=== Pattern B Clean-Room Pre-built Bundle Sign-Off (${PROJECT_DIR}) ==="
             python3 platform/scripts/verify_bundle.py --project "${PROJECT_DIR}"
             python3 platform/scripts/validate.py --project "${PROJECT_DIR}" --stage post

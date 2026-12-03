@@ -89,6 +89,25 @@ def get_submission_mode(pdir: Path) -> tuple[str, dict[str, Any]]:
     return "rtl_source", {}
 
 
+def validate_custom_url_submission(pdir: Path, design: dict[str, Any], sub: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+    project_id = pdir.name
+    top_cell = design.get("design", {}).get("top_cell", "")
+    run_re = re.compile(
+        r"^https://github\.com/[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}/actions/runs/[0-9]{1,20}/?$"
+    )
+    if sub.get("schema_version") != 1:
+        errors.append(f"[CUSTOM_GDS] submission.json schema_version must be 1, got {sub.get('schema_version')}")
+    if sub.get("project_id") != project_id:
+        errors.append(f"[CUSTOM_GDS] submission.json project_id '{sub.get('project_id')}' != '{project_id}'")
+    if sub.get("top_cell") != top_cell:
+        errors.append(f"[CUSTOM_GDS] submission.json top_cell '{sub.get('top_cell')}' != '{top_cell}'")
+    src_url = str((sub.get("source") or {}).get("url") or "").strip()
+    if not run_re.fullmatch(src_url):
+        errors.append(f"[CUSTOM_GDS] submission.json source.url must be a valid GitHub Actions Run URL, got '{src_url}'")
+    return errors
+
+
 def validate_prebuilt_submission(pdir: Path, design: dict[str, Any], sub: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     project_id = pdir.name
@@ -222,6 +241,8 @@ def validate_pre(root: Path, project: str | None) -> list[str]:
 
     submission_mode, sub_data = get_submission_mode(pdir)
     is_prebuilt = submission_mode == "prebuilt_bundle"
+    is_custom_url = submission_mode == "custom_url"
+    is_artifact_only = is_prebuilt or is_custom_url
 
     # Project design files
     spec_path = pdir / "docs/design-spec.md"
@@ -230,6 +251,8 @@ def validate_pre(root: Path, project: str | None) -> list[str]:
 
     if is_prebuilt:
         errors.extend(validate_prebuilt_submission(pdir, design, sub_data))
+    elif is_custom_url:
+        errors.extend(validate_custom_url_submission(pdir, design, sub_data))
 
     rtl_rel = des.get("rtl_files") or []
     rtl_paths = [pdir / p for p in rtl_rel]
@@ -240,7 +263,7 @@ def validate_pre(root: Path, project: str | None) -> list[str]:
     pin_path = (pdir / pin_rel) if pin_rel else None
     tb_path = (pdir / tb_rel) if tb_rel else None
 
-    if not is_prebuilt:
+    if not is_artifact_only:
         if not rtl_rel:
             errors.append("[DESIGN] design.rtl_files is empty")
         for p in rtl_paths:
@@ -256,7 +279,7 @@ def validate_pre(root: Path, project: str | None) -> list[str]:
     # Cross-check RTL ports vs constraints/pin_order.cfg vs TR-1um padframe
     # (Mandatory for rtl_source; also executed for prebuilt_bundle whenever RTL + pin_order are provided)
     has_rtl_and_pins = bool(rtl_paths) and all(p.is_file() for p in rtl_paths) and pin_path is not None and pin_path.is_file()
-    if is_prebuilt and not has_rtl_and_pins:
+    if is_artifact_only and not has_rtl_and_pins:
         return errors
 
     try:
@@ -320,6 +343,18 @@ def validate_post(root: Path, project: str | None) -> list[str]:
     design, _, pdir = load_design_and_pdk(project, root)
     out_dir = resolve_output_dir(pdir, root)
     submission_mode, _ = get_submission_mode(pdir)
+    if submission_mode == "custom_url":
+        cs_path = out_dir / "reports/custom_gds_signoff.json"
+        if not cs_path.is_file():
+            return [f"[SIGNOFF] Missing {cs_path} (run platform/scripts/verify_custom_gds.py --project {pdir.relative_to(root)} first)"]
+        cs: dict[str, Any] = json.loads(cs_path.read_text(encoding="utf-8"))
+        if cs.get("overall_status") != "PASS":
+            errors.append(f"[SIGNOFF] custom_gds_signoff overall_status is '{cs.get('overall_status')}' (expected 'PASS')")
+        mdp_file = design.get("signoff", {}).get("mdp", {}).get("file", f"IP62_{pdir.name}.gds")
+        if not (out_dir / f"gds/{mdp_file}").is_file():
+            errors.append(f"[ARTIFACTS] Missing required verified custom MDP GDS: {out_dir / 'gds' / mdp_file}")
+        return errors
+
     if submission_mode == "prebuilt_bundle":
         bs_path = out_dir / "reports/bundle_signoff.json"
         if not bs_path.is_file():

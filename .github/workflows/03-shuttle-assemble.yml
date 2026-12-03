@@ -57,7 +57,9 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
-      - name: Stage Pattern B Pre-built Bundle Designs (if any)
+      - name: Stage Custom GDSII & Pre-built Bundle Designs (if any)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           python3 - <<'PY'
           import json, subprocess, sys
@@ -75,15 +77,20 @@ jobs:
               if not sub_p.is_file():
                   continue
               sub = json.loads(sub_p.read_text(encoding="utf-8"))
-              if sub.get("submission_mode") != "prebuilt_bundle":
+              mode = sub.get("submission_mode")
+              if mode not in ("custom_url", "prebuilt_bundle"):
                   continue
               design, _, _ = load_design_and_pdk(f"designs/{pid}", root)
               mdp_file = design.get("signoff", {}).get("mdp", {}).get("file", f"IP62_{pid}.gds")
               local_mdp = root / "output" / pid / "gds" / mdp_file
               if local_mdp.is_file():
                   continue
-              print(f"Staging Pattern B pre-built bundle for designs/{pid}...")
-              subprocess.check_call(["python3", "platform/scripts/verify_bundle.py", "--project", f"designs/{pid}"])
+              if mode == "custom_url":
+                  print(f"Staging Custom GDSII (Method 1) for designs/{pid}...")
+                  subprocess.check_call(["python3", "platform/scripts/verify_custom_gds.py", "--project", f"designs/{pid}"])
+              else:
+                  print(f"Staging Pattern B pre-built bundle for designs/{pid}...")
+                  subprocess.check_call(["python3", "platform/scripts/verify_bundle.py", "--project", f"designs/{pid}"])
           PY
 
       - name: Run 8x8 KLayout Shuttle Assembly
