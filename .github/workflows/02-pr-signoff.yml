@@ -117,6 +117,7 @@ jobs:
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
           token_format: id_token
           id_token_audience: ${{ vars.ENTITLEMENT_API_URL }}
+          id_token_include_email: true
 
       - name: "Verify Shuttle Slot Entitlement (Plan A: OpenSUSI_MPW_Portal)"
         env:
