@@ -140,9 +140,9 @@ jobs:
           oid = os.environ["ORDER_ID"]
           dy = Path(f"designs/{pid}/design.yaml")
           txt = dy.read_text(encoding="utf-8")
-          txt = re.sub(r"(?m)^(\s*name:\s*).*$", rf"\1\"{pid}\"", txt, count=1)
-          txt = re.sub(r"(?m)^(\s*top_cell:\s*).*$", rf"\1\"tr_1um_{pid}\"", txt, count=1)
-          txt = re.sub(r"(?m)^(\s*file:\s*).*IP62_.*$", rf"\1\"IP62_{pid}.gds\"", txt)
+          txt = re.sub(r"(?m)^(\s*name:\s*).*$", rf"\1{pid}", txt, count=1)
+          txt = re.sub(r"(?m)^(\s*top_cell:\s*).*$", rf"\1tr_1um_{pid}", txt, count=1)
+          txt = re.sub(r"(?m)^(\s*file:\s*).*IP62_.*$", rf"\1IP62_{pid}.gds", txt)
           dy.write_text(txt, encoding="utf-8")
           print(f"Updated design.yaml for official order_id={oid} (project_id={pid})")
           '
@@ -165,9 +165,9 @@ jobs:
               encoding="utf-8",
           )
           (pdir / "design.yaml").write_text(
-              f"schema_version: 1\nproject:\n  name: \"{pid}\"\n  order_id: \"{oid}\"\n  slot_size: \"1x1\"\n"
-              f"pdk:\n  name: \"tr1um\"\ndesign:\n  top_module: \"top\"\n  top_cell: \"tr_1um_{pid}\"\n"
-              f"signoff:\n  mdp:\n    file: \"IP62_{pid}.gds\"\n",
+              f"schema_version: 1\nproject:\n  name: {pid}\n  order_id: {oid}\n  slot_size: 1x1\n"
+              f"pdk:\n  name: tr1um\ndesign:\n  top_module: top\n  top_cell: tr_1um_{pid}\n"
+              f"signoff:\n  mdp:\n    file: IP62_{pid}.gds\n",
               encoding="utf-8",
           )
           (pdir / "submission.json").write_text(
