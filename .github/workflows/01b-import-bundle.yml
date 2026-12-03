@@ -1,6 +1,6 @@
 # ==============================================================================
 # 01b-import-bundle.yml — Pattern B Pre-built Template Bundle Ingestion -> PR
-# OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST (Coexistence with NEW-130E_MPW_template)
+# OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST (Coexistence with TR-1um_MPW_template_2027)
 #
 # Triggered by Issues using `.github/ISSUE_TEMPLATE/submit-template-bundle.yml`
 # (label: `template-submission`). Downloads & verifies SHA256 + internal manifest,
