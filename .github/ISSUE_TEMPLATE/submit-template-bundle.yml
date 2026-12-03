@@ -1,12 +1,12 @@
 name: "Submit Pre-built Template Bundle (Pattern B)"
-description: "Submit a pre-built, signed-off MPW bundle (.tar.gz) produced by NEW-130E_MPW_template (local Docker, custom flow, or personal CI)."
+description: "Submit a pre-built, signed-off MPW bundle (.tar.gz) produced by TR-1um_MPW_template_2027 (local Docker, custom flow, or personal CI)."
 title: "[Template Bundle] <project_id>: Pattern B MPW Submission"
 labels: ["template-submission"]
 body:
   - type: markdown
     attributes:
       value: |
-        Submit a pre-built **Pattern B MPW Bundle** (`<top_cell>_mpw_bundle.tar.gz`) built using `OpenSUSI/NEW-130E_MPW_template` on `ghcr.io/opensusi/opensusi-eda:v0.4.0`.
+        Submit a pre-built **Pattern B MPW Bundle** (`<top_cell>_mpw_bundle.tar.gz`) built using `OpenSUSI/TR-1um_MPW_template_2027` on `ghcr.io/opensusi/opensusi-eda:v0.4.0`.
 
         **Before submitting:**
         1. Ensure `scripts/package.py` generated `<top_cell>_mpw_bundle.tar.gz`, `submission.json`, and `SHA256SUMS.txt` with all gates `PASS`.

@@ -3,7 +3,7 @@
 Method 1 (Custom GDSII via GitHub Actions Run URL) Clean-Room Verifier.
 
 Downloads the verified `GDSII_MDP` artifact (and optional `GDSII_drawing`) from a
-designer's GitHub Actions run (e.g. `TR-1um_MPW_template`), renames the single top
+designer's GitHub Actions run (e.g. `TR-1um_MPW_template` or `TR-1um_MPW_template_2027`), renames the single top
 cell to the order-scoped canonical name `tr_1um_<project_id>`, runs Clean-Room
 KLayout IP62 Mask DRC (0 violations) and optional MPW Precheck, and stages
 `output/<project_id>/gds/IP62_<project_id>.gds` for 8x8 shuttle assembly.
@@ -234,9 +234,10 @@ def main() -> None:
 
     klayout = find_klayout()
     p_sig = pdk.get("signoff", {})
+    geom_cfg = pdk.get("geometry", {})
     die_cfg = pdk.get("die", {})
-    max_w = float(die_cfg.get("width_um", 2500.0))
-    max_h = float(die_cfg.get("height_um", 2500.0))
+    max_w = float(geom_cfg.get("die_width_um", die_cfg.get("width_um", 2500.0)))
+    max_h = float(geom_cfg.get("die_height_um", die_cfg.get("height_um", 2500.0)))
 
     print(f"=== [2/4] Top-Cell Canonicalization ({top_cell}) & Die Geometry Check ===", flush=True)
     dst_mdp = gds_dir / mdp_file
