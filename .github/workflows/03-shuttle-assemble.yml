@@ -111,8 +111,16 @@ jobs:
           gcloud storage cp USERS.svg "${GCS_OUT}/USERS.svg"
           gcloud storage cp output/shuttle/ALL_GDSII_MDP.gds "${GCS_OUT}/output/shuttle/ALL_GDSII_MDP.gds"
 
-      - name: Commit Updated 8x8 Shuttle Views to main
+      - name: Upload Assembled Shuttle GDSII Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shuttle-all-gdsii-mdp
+          path: output/shuttle/ALL_GDSII_MDP.gds
+          if-no-files-found: error
+
+      - name: Commit Updated 8x8 Shuttle Views
         if: github.ref == 'refs/heads/main'
+        continue-on-error: true
         run: |
           set -euo pipefail
           git config --global --add safe.directory "${GITHUB_WORKSPACE}"
@@ -121,15 +129,11 @@ jobs:
           git add shuttle/manifest.json USERS.md USERS.svg
           if ! git diff --cached --quiet; then
             git commit -m "chore(shuttle): update 8x8 layout views [skip ci]"
-            git push origin HEAD:main
+            if ! git push origin HEAD:main; then
+              echo "Direct push to protected main declined; publishing updated views to branch shuttle/views"
+              git push --force origin HEAD:refs/heads/shuttle/views
+            fi
           fi
-
-      - name: Upload Assembled Shuttle GDSII Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: shuttle-all-gdsii-mdp
-          path: output/shuttle/ALL_GDSII_MDP.gds
-          if-no-files-found: error
 
   publish-release:
     runs-on: ubuntu-24.04
