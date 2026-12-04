@@ -1,0 +1,101 @@
+# ==============================================================================
+# Stage 3: Floorplan & PnR (Placement + TAP2/Fill -> OpenROAD Global/Detailed Route)
+# Reusable workflow called by 01-design-agent.yml
+#
+# Consumes Stage 2 synthesized netlists and outputs placed/routed DEF & route DRC.
+# ==============================================================================
+name: "Stage 3: Floorplan & PnR"
+
+on:
+  workflow_call:
+    inputs:
+      project_id:
+        type: string
+        required: true
+      project_dir:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: true
+      eda_image:
+        type: string
+        required: true
+      platform_ref:
+        type: string
+        required: false
+        default: "main"
+
+permissions:
+  contents: read
+  packages: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pnr:
+    name: "Floorplan & OpenROAD PnR"
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Design Branch (with TR-1um PDK submodule)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          submodules: recursive
+
+      - name: Sync Immutable Platform Scripts from Main
+        env:
+          PLATFORM_REF: ${{ inputs.platform_ref }}
+        run: |
+          set -euo pipefail
+          git fetch origin "${PLATFORM_REF}" --depth=1
+          git checkout "origin/${PLATFORM_REF}" -- platform/flow platform/scripts tools/
+
+      - name: Download Stage 2 Artifact (Synthesized Netlists)
+        uses: actions/download-artifact@v4
+        with:
+          name: stage2-synth-mapping-${{ inputs.project_id }}-${{ github.run_number }}
+          path: output/${{ inputs.project_id }}
+
+      - name: Pull Pinned EDA Container Image
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EDA_IMAGE: ${{ inputs.eda_image }}
+        run: |
+          set -euo pipefail
+          if [[ "${EDA_IMAGE}" == ghcr.io/* ]]; then
+            echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin || true
+          fi
+          docker pull "${EDA_IMAGE}"
+
+      - name: Run Stage 3 (Floorplan/Placement -> OpenROAD Global & Detailed Route)
+        env:
+          EDA_IMAGE: ${{ inputs.eda_image }}
+          PROJECT_DIR: ${{ inputs.project_dir }}
+          PROJECT_ID: ${{ inputs.project_id }}
+        run: |
+          set -euo pipefail
+          docker run --rm \
+            --network=none \
+            -v "${PWD}:/work" \
+            -w /work \
+            "${EDA_IMAGE}" \
+            bash -lc "bash platform/flow/floorplan.sh --project '${PROJECT_DIR}' && bash platform/flow/route.sh --project '${PROJECT_DIR}'"
+          sudo chown -R "$(id -u):$(id -g)" "output/${PROJECT_ID}" 2>/dev/null || true
+
+      - name: Upload Stage 3 Artifact (Placed/Routed DEF & Route Reports)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage3-pnr-${{ inputs.project_id }}-${{ github.run_number }}
+          path: |
+            output/${{ inputs.project_id }}/work/*_placed.def
+            output/${{ inputs.project_id }}/work/*_routed.def
+            output/${{ inputs.project_id }}/reports/floorplan.json
+            output/${{ inputs.project_id }}/reports/openroad_route_drc.rpt
+            output/${{ inputs.project_id }}/logs/floorplan.log
+            output/${{ inputs.project_id }}/logs/global_route.log
+            output/${{ inputs.project_id }}/logs/detailed_route.log
+          if-no-files-found: ignore
