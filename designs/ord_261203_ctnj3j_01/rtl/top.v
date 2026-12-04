@@ -1,0 +1,63 @@
+// =============================================================================
+// Design: c4003 — Intel 4003 10-bit Serial-in / Parallel-out Shift Register
+// Target PDK: OpenSUSI TR-1um (1.0 um CMOS, 2M, 5.0 V, tr1um_os_sc_11t)
+// =============================================================================
+
+module top (
+    input  wire clk,
+    input  wire din,
+    input  wire ein,
+    output wire q_0,
+    output wire q_1,
+    output wire q_2,
+    output wire q_3,
+    output wire q_4,
+    output wire q_5,
+    output wire q_6,
+    output wire q_7,
+    output wire q_8,
+    output wire q_9,
+    output wire out
+);
+
+`ifdef SYNTHESIS
+    // Direct instantiation of reset-less tr1um_os_sc_11t__DFF cells:
+    // The 4003 pinout uses all 14 signal pads (no rst_n pin) and TR-1um has
+    // tie_cells_supported: false, so using DFF avoids DFFRB with a floating RSTB.
+    wire [9:0] sr_q;
+    wire [9:0] sr_qb_unused;
+
+    tr1um_os_sc_11t__DFF u_dff_0 (.CK(clk), .D(din),     .Q(sr_q[0]), .QB(sr_qb_unused[0]));
+    tr1um_os_sc_11t__DFF u_dff_1 (.CK(clk), .D(sr_q[0]), .Q(sr_q[1]), .QB(sr_qb_unused[1]));
+    tr1um_os_sc_11t__DFF u_dff_2 (.CK(clk), .D(sr_q[1]), .Q(sr_q[2]), .QB(sr_qb_unused[2]));
+    tr1um_os_sc_11t__DFF u_dff_3 (.CK(clk), .D(sr_q[2]), .Q(sr_q[3]), .QB(sr_qb_unused[3]));
+    tr1um_os_sc_11t__DFF u_dff_4 (.CK(clk), .D(sr_q[3]), .Q(sr_q[4]), .QB(sr_qb_unused[4]));
+    tr1um_os_sc_11t__DFF u_dff_5 (.CK(clk), .D(sr_q[4]), .Q(sr_q[5]), .QB(sr_qb_unused[5]));
+    tr1um_os_sc_11t__DFF u_dff_6 (.CK(clk), .D(sr_q[5]), .Q(sr_q[6]), .QB(sr_qb_unused[6]));
+    tr1um_os_sc_11t__DFF u_dff_7 (.CK(clk), .D(sr_q[6]), .Q(sr_q[7]), .QB(sr_qb_unused[7]));
+    tr1um_os_sc_11t__DFF u_dff_8 (.CK(clk), .D(sr_q[7]), .Q(sr_q[8]), .QB(sr_qb_unused[8]));
+    tr1um_os_sc_11t__DFF u_dff_9 (.CK(clk), .D(sr_q[8]), .Q(sr_q[9]), .QB(sr_qb_unused[9]));
+`else
+    reg [9:0] sr_q;
+
+    always @(posedge clk) begin
+        sr_q <= {sr_q[8:0], din};
+    end
+`endif
+
+    // Enable-gated parallel outputs (active-high ein)
+    assign q_0 = sr_q[0] & ein;
+    assign q_1 = sr_q[1] & ein;
+    assign q_2 = sr_q[2] & ein;
+    assign q_3 = sr_q[3] & ein;
+    assign q_4 = sr_q[4] & ein;
+    assign q_5 = sr_q[5] & ein;
+    assign q_6 = sr_q[6] & ein;
+    assign q_7 = sr_q[7] & ein;
+    assign q_8 = sr_q[8] & ein;
+    assign q_9 = sr_q[9] & ein;
+
+    // Ungated serial cascade output from stage 9
+    assign out = sr_q[9];
+
+endmodule
