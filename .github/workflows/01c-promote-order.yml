@@ -148,6 +148,8 @@ jobs:
           '
           else
             echo "=== Route A (${SUBMISSION_MODE}): Recording submission metadata for ${PROJECT_ID} ==="
+            rm -rf "designs/${PROJECT_ID}"
+            mkdir -p "designs/${PROJECT_ID}"
             python3 -c '
           import json, os
           from datetime import datetime, timezone
@@ -187,7 +189,7 @@ jobs:
           '
           fi
 
-          git add "designs/${PROJECT_ID}"
+          git add -A "designs/${PROJECT_ID}"
           if ! git diff --cached --quiet; then
             git commit -m "feat(${PROJECT_ID}): formal TO submission for ${ORDER_ID} (${SUBMISSION_MODE}) by @${GITHUB_USER}"
           fi
