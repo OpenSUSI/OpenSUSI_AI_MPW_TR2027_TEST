@@ -36,6 +36,12 @@ ROOT = SCRIPT_DIR.parent.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from config_loader import load_design_and_pdk, load_shuttle, load_yaml
+from shuttle_slots import (
+    collect_merged_slots,
+    get_max_user_tiles,
+    is_dry_run,
+    resolve_tile_slots,
+)
 
 ASCII_CELL_PREFIX = "ASCII_"
 XY_CHAR_SPACE_UM = 1.0
@@ -266,12 +272,27 @@ def write_users_md(manifest: dict[str, Any], out_path: Path) -> None:
     lines = [
         f"# {manifest['shuttle_name']} — Users & Tile Map",
         "",
+    ]
+    if manifest.get("dry_run"):
+        superseded = int(manifest.get("superseded_count", 0))
+        note = f"> **DryRun Mode** (`dry_run: true`, capacity `{manifest.get('user_count', 0)}/{manifest.get('max_user_tiles', 63)}` user tiles; wrap-around enabled"
+        if superseded > 0:
+            note += f", `{superseded}` older dry-run submission(s) superseded"
+        note += ")."
+        lines.extend([note, ""])
+    lines.extend([
         "| Tile (col,row) | Seq | X (µm) | Y (µm) | Project ID | GitHub ID | Top Cell |",
         "| :---: | :---: | ---: | ---: | :--- | :--- | :--- |",
-    ]
+    ])
     for e in entries:
         seq = e.get("submissionSequence")
-        seq_str = str(seq) if seq is not None else "TEG"
+        raw_seq = e.get("rawSubmissionSequence")
+        if seq is None:
+            seq_str = "TEG"
+        elif raw_seq is not None and raw_seq != seq:
+            seq_str = f"{seq} (raw #{raw_seq})"
+        else:
+            seq_str = str(seq)
         proj = e.get("projectId") or "000_system"
         lines.append(
             f"| ({e['col']},{e['row']}) | {seq_str} | {int(round(e['x']))} | {int(round(e['y']))} "
@@ -346,7 +367,8 @@ text { font-family: Arial, sans-serif; fill: #0f172a; }
 
 def main() -> None:
     shuttle = load_shuttle(ROOT)
-    alloc = load_yaml(ROOT / "shuttle/allocation.yaml")
+    dry_run = is_dry_run(shuttle)
+    max_user_tiles = get_max_user_tiles(shuttle)
 
     ret = shuttle["reticle"]
     logo_cfg = shuttle["logo"]
@@ -363,6 +385,17 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     positions = build_positions(gx, gy, px, py)
+
+    all_merged_slots = collect_merged_slots(ROOT)
+    merged_slots, superseded_slots = resolve_tile_slots(
+        all_merged_slots,
+        max_user_tiles=max_user_tiles,
+        dry_run=dry_run,
+    )
+    print(
+        f"SHUTTLE MODE: dry_run={dry_run}, merged={len(all_merged_slots)}, "
+        f"placed={len(merged_slots)}/{max_user_tiles}, superseded={len(superseded_slots)}"
+    )
 
     layout = pya.Layout()
     layout.dbu = 0.001
@@ -399,12 +432,9 @@ def main() -> None:
         print(f"TILE  0 (0,0): TEG  {teg_cell.name} @ ({x:.1f}, {y:.1f}) um")
 
     # 2. Tiles 1..N: Merged User IP62 MDP GDSII (with corner logos + XY marks)
-    merged_slots = sorted(
-        [s for s in alloc.get("slots", []) if s.get("status") == "merged" and s.get("project_id")],
-        key=lambda s: int(s["submission_sequence"]),
-    )
     for offset, slot in enumerate(merged_slots):
-        seq = int(slot["submission_sequence"])
+        seq = int(slot["effective_sequence"])
+        raw_seq = int(slot["raw_sequence"])
         project_id = str(slot["project_id"]).strip()
         tile_idx, row, col, x, y = positions[start_user_index + offset]
 
@@ -452,11 +482,12 @@ def main() -> None:
             "githubId": github_id,
             "projectId": project_id,
             "submissionSequence": seq,
+            "rawSubmissionSequence": raw_seq,
             "gdsFile": str(gds_path.relative_to(ROOT)) if gds_path.is_relative_to(ROOT) else gds_path.name,
             "gdsTopCell": user_cell.name,
             "gdsSha256": actual_sha,
         })
-        print(f"TILE {tile_idx:2d} ({col},{row}): USER {project_id} ({user_cell.name}) @ ({x:.1f}, {y:.1f}) um [logos + XY]")
+        print(f"TILE {tile_idx:2d} ({col},{row}): USER {project_id} ({user_cell.name}) @ ({x:.1f}, {y:.1f}) um [seq={seq}, raw={raw_seq}]")
 
     # 3. Remaining empty tiles: System Fill (GDSII_FILL.gds)
     fill_start = start_user_index + len(merged_slots)
@@ -491,13 +522,17 @@ def main() -> None:
         "shuttle_id": shuttle["shuttle"]["id"],
         "shuttle_name": shuttle["shuttle"]["name"],
         "repository": shuttle["shuttle"]["repository"],
+        "dry_run": dry_run,
         "top_cell": top_cell_name,
         "grid": {"x": gx, "y": gy},
         "pitch": {"x": px, "y": py},
+        "max_user_tiles": max_user_tiles,
         "bbox_um": [round(tb.left, 2), round(tb.bottom, 2), round(tb.right, 2), round(tb.top, 2)],
         "output_gds": str(out_gds.relative_to(ROOT)),
         "output_gds_sha256": gds_sha,
         "user_count": len(merged_slots),
+        "total_merged_submissions": len(all_merged_slots),
+        "superseded_count": len(superseded_slots),
         "entries": entries,
     }
     (ROOT / "shuttle/manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -506,7 +541,8 @@ def main() -> None:
 
     print(
         f"SHUTTLE ASSEMBLED: {out_gds} ({out_gds.stat().st_size:,} bytes, "
-        f"bbox={manifest['bbox_um']} um, users={len(merged_slots)}/{ret['max_slots']}, sha256={gds_sha[:12]}...)"
+        f"bbox={manifest['bbox_um']} um, users={len(merged_slots)}/{max_user_tiles}, "
+        f"dry_run={dry_run}, superseded={len(superseded_slots)}, sha256={gds_sha[:12]}...)"
     )
 
 
