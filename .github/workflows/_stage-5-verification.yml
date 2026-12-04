@@ -1,0 +1,335 @@
+# ==============================================================================
+# Stage 5: Sign-Off Verification (Precheck -> DRC -> LVS -> MDP/IP62 -> STA -> Report)
+# Reusable workflow called by 01-design-agent.yml
+#
+# Consumes Stage 2..4 artifacts, executes deterministic air-gapped physical &
+# timing sign-off, commits summary.json, uploads GDSII artifacts, and posts the
+# 5-stage + 10-gate Scorecard to the Issue / PR.
+# ==============================================================================
+name: "Stage 5: Sign-Off Verification"
+
+on:
+  workflow_call:
+    inputs:
+      project_id:
+        type: string
+        required: true
+      project_dir:
+        type: string
+        required: true
+      branch:
+        type: string
+        required: true
+      eda_image:
+        type: string
+        required: true
+      platform_ref:
+        type: string
+        required: false
+        default: "main"
+      job_id:
+        type: string
+        required: true
+      agy_rc:
+        type: string
+        required: false
+        default: "0"
+      harness_label:
+        type: string
+        required: false
+        default: "Antigravity CLI"
+      entitlement_mode:
+        type: string
+        required: false
+        default: "firestore_strict"
+      is_pr_comment:
+        type: string
+        required: false
+        default: "false"
+      issue_number:
+        type: string
+        required: false
+        default: "0"
+      should_push:
+        type: string
+        required: false
+        default: "true"
+      stage2_result:
+        type: string
+        required: true
+      stage3_result:
+        type: string
+        required: true
+      stage4_result:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  packages: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verification:
+    name: "DRC / LVS / IP62 / STA & Report"
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Design Branch (with TR-1um PDK submodule)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Sync Immutable Platform Scripts from Main
+        env:
+          PLATFORM_REF: ${{ inputs.platform_ref }}
+        run: |
+          set -euo pipefail
+          git fetch origin "${PLATFORM_REF}" --depth=1
+          git checkout "origin/${PLATFORM_REF}" -- platform/flow platform/scripts tools/
+
+      - name: Download Stage 2 Artifact (Synthesized Netlists & Sim Logs)
+        if: inputs.stage2_result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: stage2-synth-mapping-${{ inputs.project_id }}-${{ github.run_number }}
+          path: output/${{ inputs.project_id }}
+
+      - name: Download Stage 3 Artifact (Placed/Routed DEF & Route Logs)
+        if: inputs.stage3_result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: stage3-pnr-${{ inputs.project_id }}-${{ github.run_number }}
+          path: output/${{ inputs.project_id }}
+
+      - name: Download Stage 4 Artifact (Drawing GDSII & LVS SPICE)
+        if: inputs.stage4_result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: stage4-gdsii-${{ inputs.project_id }}-${{ github.run_number }}
+          path: output/${{ inputs.project_id }}
+
+      - name: Pull Pinned EDA Container Image
+        if: inputs.stage2_result == 'success' && inputs.stage3_result == 'success' && inputs.stage4_result == 'success'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EDA_IMAGE: ${{ inputs.eda_image }}
+        run: |
+          set -euo pipefail
+          if [[ "${EDA_IMAGE}" == ghcr.io/* ]]; then
+            echo "${GITHUB_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin || true
+          fi
+          docker pull "${EDA_IMAGE}"
+
+      - name: Run Stage 5 (Precheck -> DRC -> Strict LVS -> MDP/IP62 -> OpenSTA -> Summary)
+        id: signoff
+        if: inputs.stage2_result == 'success' && inputs.stage3_result == 'success' && inputs.stage4_result == 'success'
+        env:
+          EDA_IMAGE: ${{ inputs.eda_image }}
+          PROJECT_DIR: ${{ inputs.project_dir }}
+          PROJECT_ID: ${{ inputs.project_id }}
+        run: |
+          set -euo pipefail
+          SIGNOFF_RC=0
+          docker run --rm \
+            --network=none \
+            -v "${PWD}:/work" \
+            -w /work \
+            "${EDA_IMAGE}" \
+            bash platform/flow/signoff.sh --project "${PROJECT_DIR}" || SIGNOFF_RC=$?
+          sudo chown -R "$(id -u):$(id -g)" "output/${PROJECT_ID}" "${PROJECT_DIR}/reports" 2>/dev/null || true
+
+          STATE="SUCCEEDED"
+          if [[ "${SIGNOFF_RC}" -ne 0 ]]; then
+            STATE="FAILED"
+          fi
+          echo "state=${STATE}" >> "$GITHUB_OUTPUT"
+          echo "signoff_rc=${SIGNOFF_RC}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Stage 5 Artifact (Verified GDSII, IP62 Mask & Sign-Off Reports)
+        if: always() && inputs.stage4_result == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage5-verification-${{ inputs.project_id }}-${{ github.run_number }}
+          path: |
+            output/${{ inputs.project_id }}/reports/
+            output/${{ inputs.project_id }}/logs/
+            output/${{ inputs.project_id }}/gds/tr_1um_*.gds
+            output/${{ inputs.project_id }}/gds/IP62_*.gds
+            designs/${{ inputs.project_id }}/reports/summary.json
+          if-no-files-found: ignore
+
+      - name: Commit Verified summary.json & Post 5-Stage Scorecard to Issue/PR
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          ISSUE_NUM: ${{ inputs.issue_number }}
+          IS_PR_COMMENT: ${{ inputs.is_pr_comment }}
+          PROJECT_ID: ${{ inputs.project_id }}
+          PROJECT_DIR: ${{ inputs.project_dir }}
+          BRANCH: ${{ inputs.branch }}
+          JOB_ID: ${{ inputs.job_id }}
+          SHOULD_PUSH: ${{ inputs.should_push }}
+          HARNESS_LABEL: ${{ inputs.harness_label }}
+          ENT_MODE: ${{ inputs.entitlement_mode }}
+          STAGE2_RES: ${{ inputs.stage2_result }}
+          STAGE3_RES: ${{ inputs.stage3_result }}
+          STAGE4_RES: ${{ inputs.stage4_result }}
+          SIGNOFF_STATE: ${{ steps.signoff.outputs.state || 'SKIPPED' }}
+          SIGNOFF_RC: ${{ steps.signoff.outputs.signoff_rc || '1' }}
+        run: |
+          set -euo pipefail
+          git config user.name "opensusi-bot"
+          git config user.email "bot@opensusi.org"
+
+          # Restore any platform files touched by sync step before committing only designs/<id>/reports/summary.json
+          git reset HEAD -- . || true
+          git checkout -- . ":!${PROJECT_DIR}" || true
+          git clean -fd -- platform/ tools/ || true
+          if [[ "${SHOULD_PUSH}" == "true" && -f "${PROJECT_DIR}/reports/summary.json" && "${SIGNOFF_STATE}" == "SUCCEEDED" ]]; then
+            git add "${PROJECT_DIR}/reports/summary.json"
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(${PROJECT_ID}): record verified 5-stage sign-off summary (${JOB_ID})"
+              git push origin "${BRANCH}"
+            fi
+          fi
+
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "workflow_dispatch complete (skipping Issue/PR comment)."
+            exit 0
+          fi
+
+          icon_for() {
+            case "$1" in
+              success|SUCCEEDED) echo "✅ PASS" ;;
+              skipped|SKIPPED)   echo "⏭️ SKIPPED" ;;
+              *)                 echo "❌ FAIL" ;;
+            esac
+          }
+
+          S2_ICON="$(icon_for "${STAGE2_RES}")"
+          S3_ICON="$(icon_for "${STAGE3_RES}")"
+          S4_ICON="$(icon_for "${STAGE4_RES}")"
+          S5_ICON="$(icon_for "${SIGNOFF_STATE}")"
+
+          JOB_STATE="FAILED"
+          if [[ "${STAGE2_RES}" == "success" && "${STAGE3_RES}" == "success" && "${STAGE4_RES}" == "success" && "${SIGNOFF_STATE}" == "SUCCEEDED" ]]; then
+            JOB_STATE="SUCCEEDED"
+          fi
+
+          PIPELINE_MD=$(cat <<EOF
+          ### 5-Stage ASIC Design Flow
+          | Stage | Flow Step | Status |
+          | :---: | :--- | :---: |
+          | **1** | AI RTL Gen (\`agy\`) | ✅ PASS |
+          | **2** | Synthesis & Mapping (\`iverilog\` / \`Yosys\`) | ${S2_ICON} |
+          | **3** | Floorplan & PnR (\`tr1um_place\` / \`OpenROAD\`) | ${S3_ICON} |
+          | **4** | GDSII Assembly (\`KLayout\` DEF→GDS & SPICE) | ${S4_ICON} |
+          | **5** | Sign-Off Verification (Precheck / DRC / LVS / IP62 / STA) | ${S5_ICON} |
+          EOF
+          )
+
+          OVERALL="FAIL"
+          SUMMARY_MD="Upstream stage failed before Sign-Off Verification. Check [Actions Run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) logs."
+          if [[ "${JOB_STATE}" == "SUCCEEDED" && -f "${PROJECT_DIR}/reports/summary.json" ]]; then
+            OVERALL="$(python3 -c "import json; print(json.load(open('${PROJECT_DIR}/reports/summary.json')).get('overall_status', 'FAIL'))")"
+            SUMMARY_MD="$(python3 - <<PY
+          import json
+          s = json.load(open("${PROJECT_DIR}/reports/summary.json"))
+          m = s.get("metrics", {})
+          c = s.get("checks", {})
+          lines = [
+              f"### Sign-Off Scorecard (\`{s.get('overall_status')}\`)",
+              "| Gate | Status |",
+              "| :--- | :---: |",
+          ]
+          for k, v in c.items():
+              icon = "✅" if v == "PASS" else "❌"
+              lines.append(f"| \`{k}\` | {icon} {v} |")
+          lines += [
+              "",
+              "### PPA Telemetry",
+              f"- **Stdcells**: {m.get('stdcell_count')} (FFs: {m.get('ff_count')}) | **Utilization**: {m.get('utilization_pct')}%",
+              f"- **Wirelength**: {m.get('wirelength_um')} µm | **Vias**: {m.get('signal_vias')}",
+              f"- **STA WNS**: {m.get('sta_wns_ns')} ns | **Est. Fmax**: {m.get('est_fmax_mhz')} MHz",
+              f"- **DRC**: OpenROAD={m.get('openroad_drc')}, KLayout={m.get('klayout_drc_errors')}, IP62={m.get('ip62_drc_errors')} | **LVS**: {m.get('lvs_match')}",
+          ]
+          print("\n".join(lines))
+          PY
+          )"
+          fi
+
+          EXISTING_PR="$(gh pr list --head "${BRANCH}" --json number --jq '.[0].number // empty')"
+          if [[ "${ENT_MODE}" == "firestore_strict" && -z "${EXISTING_PR}" && "${IS_PR_COMMENT}" != "true" ]]; then
+            cat > /tmp/trial_comment.md <<EOF
+          🧪 **AI Trial Design Complete** — **${HARNESS_LABEL}** (\`${JOB_ID}\`, \`${JOB_STATE}\`, branch \`${BRANCH}\`)
+
+          ${PIPELINE_MD}
+
+          ${SUMMARY_MD}
+
+          ---
+          > [!TIP]
+          > **設計を修正・反復したい場合 / Iterate on this design:** コメントの先頭に \`/agy \` を付けて指示してください（例：\`/agy 入力信号に BUFTH を追加してください\`）→ ブランチ \`${BRANCH}\` が自動更新されます。
+
+          - **各工程の成果物 & GDSII 確認 / Inspect Stage Artifacts & GDSII**: Download netlists, DEF, \`tr_1um_*.gds\` / \`IP62_*.gds\`, and sign-off reports from [Actions Run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) Artifacts before submitting.
+          - **本提出 / Ready for MPW Tape-Out?** Promote Issue **#${ISSUE_NUM}** with your confirmed Wix \`orderId\` + \`couponCode\` at **https://www.opensusi.org/mpw-submission** (use the link from your confirmation email; never paste coupon codes in GitHub comments).
+          EOF
+            gh issue comment "${ISSUE_NUM}" --body-file /tmp/trial_comment.md
+          elif [[ -z "${EXISTING_PR}" && "${IS_PR_COMMENT}" != "true" ]]; then
+            cat > /tmp/pr_body.md <<EOF
+          Closes #${ISSUE_NUM}
+
+          AI Design Run: **${HARNESS_LABEL}** — \`${JOB_ID}\` (\`${JOB_STATE}\`)
+
+          ${PIPELINE_MD}
+
+          ${SUMMARY_MD}
+
+          ---
+          Comment \`/agy <your instruction>\` (or \`/gemini <your instruction>\`) on this PR to iterate on the design.
+          EOF
+            DRAFT_FLAG="--draft"
+            [[ "${OVERALL}" == "PASS" ]] && DRAFT_FLAG=""
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "[${PROJECT_ID}] TR-1um Chip Design (Issue #${ISSUE_NUM})" \
+              --body-file /tmp/pr_body.md \
+              ${DRAFT_FLAG}
+          else
+            TARGET_NUM="${EXISTING_PR:-${ISSUE_NUM}}"
+            cat > /tmp/pr_comment.md <<EOF
+          🔄 Updated by **${HARNESS_LABEL}** — \`${JOB_ID}\` (\`${JOB_STATE}\`).
+
+          ${PIPELINE_MD}
+
+          ${SUMMARY_MD}
+          EOF
+            gh pr comment "${TARGET_NUM}" --body-file /tmp/pr_comment.md
+          fi
+
+      - name: Enforce Final Verification Exit Status
+        env:
+          STAGE2_RES: ${{ inputs.stage2_result }}
+          STAGE3_RES: ${{ inputs.stage3_result }}
+          STAGE4_RES: ${{ inputs.stage4_result }}
+          SIGNOFF_RC: ${{ steps.signoff.outputs.signoff_rc || '1' }}
+          AGY_RC: ${{ inputs.agy_rc }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "${STAGE2_RES}" != "success" || "${STAGE3_RES}" != "success" || "${STAGE4_RES}" != "success" || "${SIGNOFF_RC}" != "0" ]]; then
+            echo "ERROR: Pipeline did not pass all 5 stages (s2=${STAGE2_RES}, s3=${STAGE3_RES}, s4=${STAGE4_RES}, signoff_rc=${SIGNOFF_RC})." >&2
+            exit 1
+          fi
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" && "${AGY_RC}" != "0" ]]; then
+            echo "ERROR: workflow_dispatch reported agy_rc=${AGY_RC}." >&2
+            exit 1
+          fi

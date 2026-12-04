@@ -1,0 +1,42 @@
+# ==============================================================================
+# 01b-comment-hint.yml — Lightweight /agy Reminder for Non-Command Comments
+# Separated from 01-design-agent.yml so the main chip-design workflow displays
+# a clean 5-stage ASIC pipeline DAG without unrelated skipped hint jobs.
+# ==============================================================================
+name: 01b-comment-hint
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  comment-hint:
+    name: "Post /agy Reminder"
+    runs-on: ubuntu-24.04
+    if: >-
+      github.event.issue.pull_request == null &&
+      contains(github.event.issue.labels.*.name, 'chip-design') &&
+      github.event.comment.user.type != 'Bot' &&
+      !startsWith(github.event.comment.body, '/agy') &&
+      !startsWith(github.event.comment.body, '/gemini')
+    steps:
+      - name: Post /agy Command Reminder
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+        run: |
+          cat <<'EOF' > /tmp/agy_hint.md
+          > [!TIP]
+          > AI に設計変更や再実行を指示する場合は、コメントの先頭に `/agy ` を付けて投稿してください（このコメントでは AI は起動していません）。
+          > To instruct the AI design agent, start your comment with `/agy ` (the agent was not triggered by this comment).
+          >
+          > 例 / Example: `/agy 入力信号に BUFTH を追加してください。`
+          EOF
+          gh issue comment "${ISSUE_NUM}" --repo "${GITHUB_REPOSITORY}" --body-file /tmp/agy_hint.md
