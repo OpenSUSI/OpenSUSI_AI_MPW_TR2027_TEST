@@ -36,17 +36,26 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Validate All Merged Designs
+      - name: Validate All Active Shuttle Designs
         run: |
           python3 - <<'PY'
           import subprocess, sys
+          from pathlib import Path
           sys.path.insert(0, "platform/scripts")
-          from config_loader import load_yaml
+          from config_loader import load_shuttle
+          from shuttle_slots import collect_merged_slots, get_max_user_tiles, is_dry_run, resolve_tile_slots
 
-          alloc = load_yaml("shuttle/allocation.yaml")
-          merged = [s["project_id"] for s in alloc.get("slots", []) if s.get("status") == "merged" and s.get("project_id")]
-          print(f"Merged projects scheduled for shuttle assembly: {merged}")
-          for pid in merged:
+          root = Path(".")
+          shuttle = load_shuttle(root)
+          all_slots = collect_merged_slots(root)
+          placed, superseded = resolve_tile_slots(
+              all_slots,
+              max_user_tiles=get_max_user_tiles(shuttle),
+              dry_run=is_dry_run(shuttle),
+          )
+          pids = [s["project_id"] for s in placed]
+          print(f"Active shuttle designs (dry_run={is_dry_run(shuttle)}, placed={len(placed)}, superseded={len(superseded)}): {pids}")
+          for pid in pids:
               subprocess.check_call(["python3", "platform/scripts/validate.py", "--project", f"designs/{pid}", "--stage", "pre"])
           PY
 
@@ -57,7 +66,7 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
-      - name: Stage Custom GDSII & Pre-built Bundle Designs (if any)
+      - name: Stage or Rebuild Active Shuttle Designs (Custom GDSII, Bundle, or RTL)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -65,38 +74,50 @@ jobs:
           import json, subprocess, sys
           from pathlib import Path
           sys.path.insert(0, "platform/scripts")
-          from config_loader import load_design_and_pdk, load_yaml
+          from config_loader import load_design_and_pdk, load_shuttle
+          from shuttle_slots import collect_merged_slots, get_max_user_tiles, is_dry_run, resolve_tile_slots
 
           root = Path(".")
-          alloc = load_yaml(root / "shuttle/allocation.yaml")
-          for slot in alloc.get("slots", []):
-              pid = (slot.get("project_id") or "").strip()
-              if not pid or slot.get("status") != "merged":
-                  continue
-              sub_p = root / "designs" / pid / "submission.json"
-              if not sub_p.is_file():
-                  continue
-              sub = json.loads(sub_p.read_text(encoding="utf-8"))
-              mode = sub.get("submission_mode")
-              if mode not in ("custom_url", "prebuilt_bundle"):
-                  continue
-              design, _, _ = load_design_and_pdk(f"designs/{pid}", root)
+          shuttle = load_shuttle(root)
+          all_slots = collect_merged_slots(root)
+          placed, _ = resolve_tile_slots(
+              all_slots,
+              max_user_tiles=get_max_user_tiles(shuttle),
+              dry_run=is_dry_run(shuttle),
+          )
+          for slot in placed:
+              pid = slot["project_id"]
+              design, _, pdir = load_design_and_pdk(f"designs/{pid}", root)
               mdp_file = design.get("signoff", {}).get("mdp", {}).get("file", f"IP62_{pid}.gds")
               local_mdp = root / "output" / pid / "gds" / mdp_file
               if local_mdp.is_file():
                   continue
+              sub_p = pdir / "submission.json"
+              sub = json.loads(sub_p.read_text(encoding="utf-8")) if sub_p.is_file() else {}
+              mode = sub.get("submission_mode")
               if mode == "custom_url":
                   print(f"Staging Custom GDSII (Method 1) for designs/{pid}...")
                   subprocess.check_call(["python3", "platform/scripts/verify_custom_gds.py", "--project", f"designs/{pid}"])
-              else:
+                  continue
+              if mode == "prebuilt_bundle":
                   print(f"Staging Pattern B pre-built bundle for designs/{pid}...")
                   subprocess.check_call(["python3", "platform/scripts/verify_bundle.py", "--project", f"designs/{pid}"])
+                  continue
+              gcs_uri = (sub.get("gcs_uri") or "").rstrip("/")
+              fetched = False
+              if gcs_uri.startswith("gs://") and not gcs_uri.endswith("/local"):
+                  local_mdp.parent.mkdir(parents=True, exist_ok=True)
+                  rc = subprocess.run(["gcloud", "storage", "cp", f"{gcs_uri}/gds/{mdp_file}", str(local_mdp)]).returncode
+                  fetched = (rc == 0 and local_mdp.is_file())
+              if not fetched:
+                  print(f"Rebuilding merged RTL project designs/{pid} for shuttle assembly...")
+                  subprocess.check_call(["bash", "platform/flow/run_all.sh", "--project", f"designs/{pid}"])
           PY
 
       - name: Run 8x8 KLayout Shuttle Assembly
         run: |
           set -euo pipefail
-          FLOW_MODE=shuttle-assemble /opt/opensusi/entrypoint.sh
+          klayout -b -r platform/scripts/assemble_shuttle.py
 
       - name: Archive Shuttle Outputs to GCS (optional, main only)
         if: github.ref == 'refs/heads/main' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_SUBMISSIONS_BUCKET != ''

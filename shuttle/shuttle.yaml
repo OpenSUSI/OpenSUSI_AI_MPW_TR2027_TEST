@@ -9,6 +9,12 @@ shuttle:
   name: "OpenSUSI TR-1um MPW 2027 Test Shuttle"
   repository: "OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST"
   status: "e2e_poc"
+  # dry_run: true  -> once user submissions exceed grid user-tile capacity (63),
+  #                   placement wraps back around to tile 1 (oldest dry-run
+  #                   submissions get superseded, matching OpenSUSI_MPW_TR2027_TEST).
+  # dry_run: false -> production behavior: PR gate and shuttle assembly both error
+  #                   once all user tiles are full (resubmission of existing order_id allowed).
+  dry_run: true
   top_cell: "AGGREGATED_TOP"
 
 pdk:

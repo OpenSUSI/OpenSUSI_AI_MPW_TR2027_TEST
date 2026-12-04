@@ -29,6 +29,7 @@ ROOT = SCRIPT_DIR.parent.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from config_loader import load_yaml
+from shuttle_slots import check_capacity_for_pr
 
 FORBIDDEN_EXTS = {
     ".gds", ".oas", ".def", ".vvp", ".vcd", ".fst",
@@ -116,6 +117,13 @@ def main() -> None:
     elif not projects and not outside_files:
         errors.append("[SCOPE] No design project files found.")
 
+    capacity_msg = ""
+    if len(projects) == 1 and not errors:
+        cand_pid = next(iter(projects))
+        cap_ok, capacity_msg = check_capacity_for_pr(ROOT, cand_pid, base_ref=args.base)
+        if not cap_ok:
+            errors.append(f"[CAPACITY] {capacity_msg}")
+
     if errors:
         print("PR POLICY CHECK FAILED:")
         for e in errors:
@@ -132,6 +140,8 @@ def main() -> None:
     }
     if args.output_json:
         Path(args.output_json).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    if capacity_msg:
+        print(f"CAPACITY CHECK: {capacity_msg}")
     print(f"PR POLICY CHECK PASS: mode=design project=designs/{project_id} ({len(changed)} files)")
 
 
