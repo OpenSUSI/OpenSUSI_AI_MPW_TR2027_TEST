@@ -56,7 +56,7 @@ xy_mark:
 entitlement:
   mode: "firestore_strict"
   api_url: "https://portal.opensusi.org"
-  portal_url: "https://portal.opensusi.org/claim"
+  portal_url: "https://www.opensusi.org/mpw-submission"
 
 gcp:
   project_id: "opensusi-eda-platform"

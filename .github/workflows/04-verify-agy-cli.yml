@@ -21,6 +21,10 @@ on:
         description: "Also probe GCP WIF / ADC auth (no GEMINI_API_KEY)"
         type: boolean
         default: true
+      test_sandbox:
+        description: "Verify agy --sandbox guardrail mode inside container"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -47,6 +51,7 @@ jobs:
         run: |
           cat /etc/opensusi-eda-versions.json
           agy --version
+          agy --help || true
 
       - name: Test 1 — agy CLI Headless with GEMINI_API_KEY
         env:
@@ -95,3 +100,31 @@ jobs:
             --output-format json \
             --print-timeout 2m
           echo "=== Test 2 Completed ==="
+
+      - name: Test 3 — agy --sandbox Guardrail Verification (Keyless GCP ADC)
+        if: (github.event_name == 'pull_request' || inputs.test_sandbox) && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        continue-on-error: true
+        env:
+          AGY_ADC_AUTH: "true"
+          GOOGLE_CLOUD_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          GOOGLE_CLOUD_QUOTA_PROJECT: ${{ vars.GCP_PROJECT_ID }}
+          GOOGLE_CLOUD_LOCATION: global
+          MODEL: ${{ inputs.model || 'gemini-4-neon' }}
+        run: |
+          set -euo pipefail
+          echo "=== Probing agy -p --sandbox with GCP ADC (AGY_ADC_AUTH=true, model=${MODEL}) ==="
+          RC=0
+          agy -p "Run 'yosys -V' via shell tool and reply with exactly: AGY_SANDBOX_OK followed by the yosys version on one line. Do not edit any files." \
+            --model "${MODEL}" \
+            --sandbox \
+            --dangerously-skip-permissions \
+            --output-format stream-json \
+            --print-timeout 2m \
+            | tee /tmp/agy_sandbox_test.jsonl || RC=$?
+          echo "=== Test 3 Exit Code: ${RC} ==="
+          {
+            echo "### agy --sandbox Verification"
+            echo "- Model: \`${MODEL}\`"
+            echo "- Exit Code: \`${RC}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          exit "${RC}"

@@ -652,7 +652,7 @@ jobs:
 
           ---
           - Comment \`/agy <your instruction>\` on this Issue to keep iterating on branch \`${BRANCH}\`.
-          - **Ready for MPW Tape-Out & 8×8 Shuttle Aggregation?** Promote Issue **#${ISSUE_NUM}** with your confirmed Wix \`orderId\` + \`couponCode\` at **https://portal.opensusi.org/claim?shuttle=tr1um-mpw-2027test** (never paste coupon codes in GitHub comments).
+          - **Ready for MPW Tape-Out & 8×8 Shuttle Aggregation?** Promote Issue **#${ISSUE_NUM}** with your confirmed Wix \`orderId\` + \`couponCode\` at **https://www.opensusi.org/mpw-submission** (use the link from your confirmation email; never paste coupon codes in GitHub comments).
           EOF
             gh issue comment "${ISSUE_NUM}" --body-file /tmp/trial_comment.md
           elif [[ -z "${EXISTING_PR}" && "${IS_PR_COMMENT}" != "true" ]]; then
