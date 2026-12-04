@@ -13,7 +13,8 @@ body:
 
         **TR-1um Physical Limits (`OSS_FRAME_GIO`):**
         - 1.0 um CMOS, 2-Metal (`METAL1`/`METAL2`), 5.0 V
-        - **Max 14 scalar signal pins** (`P1`–`P7`, `P9`–`P15`) + fixed `VDD` (`P16`) & `VSS` (`P8`)
+        - **Slot Size**: Fixed `1×1` (2.5 mm × 2.5 mm die)
+        - **16 Fixed Pins**: Max 14 scalar signal pins (`P1`–`P7`, `P9`–`P15`) + fixed **`P8 = VSS`** & **`P16 = VDD`**
         - Core budget: `<= 600` standard cells, `<= 80%` utilization, `~10 MHz` typical clock
 
   - type: input
@@ -52,34 +53,40 @@ body:
     validations:
       required: true
 
-  - type: dropdown
-    id: slot_size
-    attributes:
-      label: "Slot Size"
-      description: "MPW reticle slot footprint."
-      options:
-        - "1x1"
-      default: 0
-    validations:
-      required: true
-
   - type: textarea
     id: design_spec
     attributes:
       label: "Functional Specification & Pinout"
-      description: "Describe the chip's functionality, I/O ports (max 14 scalar signals including `clk` and `rst_n`), reset behavior, and test cases."
-      placeholder: |
-        ### Overview
+      description: "Describe your chip functionality and edit the fixed 16-pin (`OSS_FRAME_GIO`) assignment table below (`P8 = VSS`, `P16 = VDD` are fixed)."
+      value: |
+        #### Overview
         Describe what your digital core does.
 
-        ### Ports (<= 14 total scalar signals)
-        - `clk` (IN): system clock
-        - `rst_n` (IN): async active-low reset
-        - ...
+        #### Pinout (`OSS_FRAME_GIO` — 16 Pins Fixed: `P8 = VSS`, `P16 = VDD`)
+        Edit signal names, directions (`IN` / `OUT` / `UNUSED`), and descriptions below:
 
-        ### Verification Scenarios
-        1. Reset behavior
-        2. Core functional operations
+        | Pin | Edge | Signal | Direction | Description |
+        | :---: | :---: | :--- | :---: | :--- |
+        | `P1` | North | `clk` | `IN` | System clock |
+        | `P2` | North | `en` | `IN` | Enable (or `UNUSED`) |
+        | `P3` | West | `in_0` | `IN` | Input signal (or `UNUSED`) |
+        | `P4` | West | `in_1` | `IN` | Input signal (or `UNUSED`) |
+        | `P5` | West | `in_2` | `IN` | Input signal (or `UNUSED`) |
+        | `P6` | West | `in_3` | `IN` | Input signal (or `UNUSED`) |
+        | `P7` | South | `rst_n` | `IN` | Async active-low reset |
+        | `P8` | South | `VSS` | `POWER` | Ground (0.0 V, fixed) |
+        | `P9` | South | `UNUSED` | `UNUSED` | Optional signal |
+        | `P10` | South | `UNUSED` | `UNUSED` | Optional signal |
+        | `P11` | East | `out_0` | `OUT` | Output signal (or `UNUSED`) |
+        | `P12` | East | `out_1` | `OUT` | Output signal (or `UNUSED`) |
+        | `P13` | East | `out_2` | `OUT` | Output signal (or `UNUSED`) |
+        | `P14` | East | `out_3` | `OUT` | Output signal (or `UNUSED`) |
+        | `P15` | North | `UNUSED` | `UNUSED` | Optional signal |
+        | `P16` | North | `VDD` | `POWER` | Power supply (5.0 V, fixed) |
+
+        #### Verification Scenarios
+        1. Asynchronous active-low reset (`rst_n == 0`)
+        2. Core functional operations & edge cases
     validations:
       required: true
 
