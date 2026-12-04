@@ -230,6 +230,22 @@ jobs:
           fi
           echo "Formal PR #${PR_NUM} ready."
 
+          AUTO_MERGE="$(python3 -c '
+          import re
+          from pathlib import Path
+          txt = Path("shuttle/shuttle.yaml").read_text(encoding="utf-8")
+          print("true" if re.search(r"(?m)^\s*auto_merge_orders\s*:\s*true\b", txt) else "false")
+          ')"
+          if [[ "${AUTO_MERGE}" == "true" ]]; then
+            HAS_AUTO="$(gh pr view "${PR_NUM}" --json autoMergeRequest --jq '.autoMergeRequest != null' 2>/dev/null || echo false)"
+            if [[ "${HAS_AUTO}" != "true" ]]; then
+              echo "Enabling GitHub auto-merge (squash) for order PR #${PR_NUM} (shuttle.auto_merge_orders=true)..."
+              gh pr merge "${PR_NUM}" --auto --squash --delete-branch || echo "Note: could not arm auto-merge on PR #${PR_NUM} (may already be mergeable or disabled)."
+            else
+              echo "Auto-merge already armed on PR #${PR_NUM}."
+            fi
+          fi
+
           if [[ -n "${ENTITLEMENT_API_URL:-}" && -n "${ENTITLEMENT_ID_TOKEN:-}" ]]; then
             ATTACH_RESP="$(curl -fsSL -X POST "${ENTITLEMENT_API_URL%/}/v1/entitlements/attach-pr" \
               -H "Authorization: Bearer ${ENTITLEMENT_ID_TOKEN}" \

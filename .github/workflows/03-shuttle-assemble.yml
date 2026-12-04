@@ -18,6 +18,10 @@ permissions:
   packages: read
   id-token: write
 
+concurrency:
+  group: shuttle-assemble
+  cancel-in-progress: false
+
 defaults:
   run:
     shell: bash
