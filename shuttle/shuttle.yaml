@@ -15,6 +15,10 @@ shuttle:
   # dry_run: false -> production behavior: PR gate and shuttle assembly both error
   #                   once all user tiles are full (resubmission of existing order_id allowed).
   dry_run: true
+  # auto_merge_orders: true  -> enable GitHub auto-merge (squash) on verified `order/*` PRs
+  #                             so they merge automatically once all 3 required checks PASS.
+  # auto_merge_orders: false -> require manual maintainer merge (recommended for production review).
+  auto_merge_orders: true
   top_cell: "AGGREGATED_TOP"
 
 pdk:
