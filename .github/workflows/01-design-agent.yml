@@ -73,17 +73,40 @@ permissions:
   packages: read
   id-token: write
 
-concurrency:
-  group: design-agent-${{ github.event.issue.number || inputs.project_id || github.run_id }}
-  cancel-in-progress: false
-
 defaults:
   run:
     shell: bash
 
 jobs:
+  comment-hint:
+    runs-on: ubuntu-24.04
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request == null &&
+      contains(github.event.issue.labels.*.name, 'chip-design') &&
+      github.event.comment.user.type != 'Bot' &&
+      !startsWith(github.event.comment.body, '/agy') &&
+      !startsWith(github.event.comment.body, '/gemini')
+    steps:
+      - name: Post /agy Command Reminder
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+        run: |
+          cat <<'EOF' > /tmp/agy_hint.md
+          > [!TIP]
+          > AI に設計変更や再実行を指示する場合は、コメントの先頭に `/agy ` を付けて投稿してください（このコメントでは AI は起動していません）。
+          > To instruct the AI design agent, start your comment with `/agy ` (the agent was not triggered by this comment).
+          >
+          > 例 / Example: `/agy 入力信号に BUFTH を追加してください。`
+          EOF
+          gh issue comment "${ISSUE_NUM}" --repo "${GITHUB_REPOSITORY}" --body-file /tmp/agy_hint.md
+
   design-agent:
     runs-on: ${{ vars.DESIGN_AGENT_RUNNER || 'ubuntu-24.04' }}
+    concurrency:
+      group: design-agent-${{ github.event.issue.number || inputs.project_id || github.run_id }}
+      cancel-in-progress: false
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
@@ -653,9 +676,11 @@ jobs:
           ${SUMMARY_MD}
 
           ---
-          - Download \`tr_1um_*.gds\` / \`IP62_*.gds\` to inspect in KLayout from [Actions Run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) Artifacts before submitting.
-          - Comment \`/agy <your instruction>\` on this Issue to keep iterating on branch \`${BRANCH}\`.
-          - **Ready for MPW Tape-Out & 8×8 Shuttle Aggregation?** Promote Issue **#${ISSUE_NUM}** with your confirmed Wix \`orderId\` + \`couponCode\` at **https://www.opensusi.org/mpw-submission** (use the link from your confirmation email; never paste coupon codes in GitHub comments).
+          > [!TIP]
+          > **設計を修正・反復したい場合 / Iterate on this design:** コメントの先頭に \`/agy \` を付けて指示してください（例：\`/agy 入力信号に BUFTH を追加してください\`）→ ブランチ \`${BRANCH}\` が自動更新されます。
+
+          - **GDSII 事前確認 / Inspect GDSII**: Download \`tr_1um_*.gds\` / \`IP62_*.gds\` from [Actions Run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) Artifacts to check in KLayout before submitting.
+          - **本提出 / Ready for MPW Tape-Out?** Promote Issue **#${ISSUE_NUM}** with your confirmed Wix \`orderId\` + \`couponCode\` at **https://www.opensusi.org/mpw-submission** (use the link from your confirmation email; never paste coupon codes in GitHub comments).
           EOF
             gh issue comment "${ISSUE_NUM}" --body-file /tmp/trial_comment.md
           elif [[ -z "${EXISTING_PR}" && "${IS_PR_COMMENT}" != "true" ]]; then
