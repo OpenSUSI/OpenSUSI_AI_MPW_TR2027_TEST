@@ -22,6 +22,24 @@ sys.path.insert(0, str(SCRIPT_DIR))
 from config_loader import load_shuttle, repo_root
 
 
+KNOWN_FORM_HEADINGS = (
+    "project id",
+    "project_id",
+    "project title",
+    "title",
+    "top module",
+    "top_module",
+    "target clock",
+    "clock_mhz",
+    "slot size",
+    "slot_size",
+    "functional specification",
+    "design specification",
+    "design_spec",
+    "references",
+)
+
+
 def parse_issue_form(body: str) -> dict[str, str]:
     """Parse GitHub Issue Form markdown sections ('### Heading\\n\\nValue')."""
     sections: dict[str, str] = {}
@@ -31,12 +49,14 @@ def parse_issue_form(body: str) -> dict[str, str]:
     for line in body.splitlines():
         m = re.match(r"^###\s+(.+?)\s*$", line)
         if m:
-            if current_key is not None:
-                sections[current_key] = "\n".join(buf).strip()
-            current_key = m.group(1).strip().lower()
-            buf = []
-        else:
-            buf.append(line)
+            heading = m.group(1).strip().lower()
+            if any(k in heading for k in KNOWN_FORM_HEADINGS):
+                if current_key is not None:
+                    sections[current_key] = "\n".join(buf).strip()
+                current_key = heading
+                buf = []
+                continue
+        buf.append(line)
     if current_key is not None:
         sections[current_key] = "\n".join(buf).strip()
 
