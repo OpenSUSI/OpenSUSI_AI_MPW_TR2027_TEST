@@ -75,10 +75,10 @@ def main() -> None:
             print(f"ENTITLEMENT CHECK PASS: entitlement_id={data.get('entitlement_id')}, status={data.get('status')}")
             return
 
-        portal = ent.get("portal_url", "https://portal.opensusi.org/claim")
+        portal = ent.get("portal_url", "https://www.opensusi.org/mpw-submission")
         print(
-            f"ENTITLEMENT CHECK FAIL: No paid shuttle slot bound to {project_id} (PR #{args.pr_number}).\n"
-            f"Purchase a shuttle slot on OpenSUSI Wix Store and bind it here: {portal}?shuttle={shuttle_id}&pr={args.pr_number}",
+            f"ENTITLEMENT CHECK FAIL: No confirmed shuttle slot bound to {project_id} (PR #{args.pr_number}).\n"
+            f"Submit using your confirmed OpenSUSI Wix order at: {portal}",
             file=sys.stderr,
         )
         sys.exit(1)
