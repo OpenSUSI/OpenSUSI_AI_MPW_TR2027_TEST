@@ -568,7 +568,7 @@ jobs:
           echo "state=${STATE}" >> "$GITHUB_OUTPUT"
           echo "signoff_rc=${SIGNOFF_RC}" >> "$GITHUB_OUTPUT"
 
-      - name: Upload Agent Telemetry & Sign-Off Reports
+      - name: Upload Agent Telemetry, Reports & GDSII Artifacts
         if: always() && steps.scaffold.outputs.project_id != ''
         uses: actions/upload-artifact@v4
         with:
@@ -577,6 +577,8 @@ jobs:
             output/${{ steps.scaffold.outputs.project_id }}/reports/
             output/${{ steps.scaffold.outputs.project_id }}/logs/agy_cli.jsonl
             output/${{ steps.scaffold.outputs.project_id }}/logs/antigravity_agent.log
+            output/${{ steps.scaffold.outputs.project_id }}/gds/tr_1um_*.gds
+            output/${{ steps.scaffold.outputs.project_id }}/gds/IP62_*.gds
             designs/${{ steps.scaffold.outputs.project_id }}/reports/summary.json
           if-no-files-found: ignore
 
@@ -651,6 +653,7 @@ jobs:
           ${SUMMARY_MD}
 
           ---
+          - Download \`tr_1um_*.gds\` / \`IP62_*.gds\` to inspect in KLayout from [Actions Run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) Artifacts before submitting.
           - Comment \`/agy <your instruction>\` on this Issue to keep iterating on branch \`${BRANCH}\`.
           - **Ready for MPW Tape-Out & 8×8 Shuttle Aggregation?** Promote Issue **#${ISSUE_NUM}** with your confirmed Wix \`orderId\` + \`couponCode\` at **https://www.opensusi.org/mpw-submission** (use the link from your confirmation email; never paste coupon codes in GitHub comments).
           EOF

@@ -186,12 +186,13 @@ jobs:
             gcloud storage cp -r "output/${PROJECT_ID}/package/*" "${SUB_URI}/package/"
           fi
 
-      - name: Upload Sign-Off Reports & Layout Artifacts
+      - name: Upload Sign-Off Reports & GDSII Artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: signoff-${{ needs.path-governance.outputs.project_id }}
           path: |
             output/${{ needs.path-governance.outputs.project_id }}/reports/
-            output/${{ needs.path-governance.outputs.project_id }}/gds/*.png
+            output/${{ needs.path-governance.outputs.project_id }}/gds/tr_1um_*.gds
+            output/${{ needs.path-governance.outputs.project_id }}/gds/IP62_*.gds
           if-no-files-found: ignore
