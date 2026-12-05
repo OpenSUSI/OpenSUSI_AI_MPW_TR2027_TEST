@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at_utc": "2026-12-02T02:03:07.748818+00:00",
+  "generated_at_utc": "2026-12-05T01:41:26.424074+00:00",
   "shuttle_id": "tr1um-mpw-2027test",
   "project_id": "spi_tx4",
   "top_module": "top",
@@ -11,23 +11,23 @@
   "artifacts": {
     "gds": {
       "filename": "tr_1um_spi_tx4.gds",
-      "sha256": "81f469045e184e52d5f654945457b4df10b436f6156de85568959f026e52b1b6"
+      "sha256": "6afed6d07bedaef084091ed86eeae536ee7fec5b76852329001d42d76fa4fa02"
     },
     "spice": {
       "filename": "tr_1um_spi_tx4.cir",
-      "sha256": "372073e4a301375e4a792f48b31a46b500f48e184e62e79229df27f4904a46ff"
+      "sha256": "b0f2e88d761b0fe3bf8bea3bc6a54cdcc28ce4744478bf44442e6c242b562b91"
     },
     "mdp_gds": {
       "filename": "IP62_spi_tx4.gds",
-      "sha256": "ba19f57ff6663874dee99d3e566ebdcc90aa7e60383d57704dd971dd1c43381f"
+      "sha256": "484e2391ef016dbaf6f0ae1770491efe27222052c0d97276b56089b41032dd29"
     },
     "bundle": {
       "filename": "tr_1um_spi_tx4_mpw_bundle.tar.gz",
-      "sha256": "be2ad5c597825816c5f0024e103ccb367eeb88e0b10d70795b9cddbf8d70906b"
+      "sha256": "6402a1f8367261c6f6770d322b02168fceb35566be3f950e74c40f0440d3a4f7"
     }
   },
   "tools_version": {
-    "container_tag": "v0.3.0",
-    "container_digest": "sha256:TBD_AFTER_V0_3_0_PUSH"
+    "container_tag": "v0.4.0",
+    "container_digest": "sha256:07dbec15b76fee87e6a638c4c9219cd3857e125e103d8b4643139110e50c8703"
   }
 }

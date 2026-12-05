@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at_utc": "2026-11-30T08:11:59.146901+00:00",
+  "generated_at_utc": "2026-12-05T01:25:23.295109+00:00",
   "shuttle_id": "tr1um-mpw-2027test",
   "project_id": "poc_alu4",
   "top_module": "top",
@@ -11,23 +11,23 @@
   "artifacts": {
     "gds": {
       "filename": "tr_1um_poc_alu4.gds",
-      "sha256": "68ab5874ca2f451d4c4884dab007743551555a27c6fc68940446537fa3046737"
+      "sha256": "171cbc5a77a703b21b30089cce013db13dd0b34cf221dff22741460176ade22d"
     },
     "spice": {
       "filename": "tr_1um_poc_alu4.cir",
-      "sha256": "7bdaa5d22774bf0db090169b7bfabcee1b2422c392d7ad7532a73b33fa186254"
+      "sha256": "30b3201d9898541e139b53553a98535b8437a0a892ca06fd579ccd9ba83324b5"
     },
     "mdp_gds": {
       "filename": "IP62_poc_alu4.gds",
-      "sha256": "b49bc4887d70c5a09596f4b9e807a330cc92d0c9c9197b9fdf217d5377b0e4a3"
+      "sha256": "e93ea4b3bc84b9f306fcc78cc1ea804baa7d735c0c816d90caf29283477f79b6"
     },
     "bundle": {
       "filename": "tr_1um_poc_alu4_mpw_bundle.tar.gz",
-      "sha256": "787b1e946744e04543745e4efd21c2a5a6e6f858a96d9bf5bd2c6e20c7cc11d1"
+      "sha256": "c93b01973454dbeaa99056f5c94659096fe8ba25702a04d0c289eeba72a1d8e6"
     }
   },
   "tools_version": {
-    "container_tag": "v0.2.0",
-    "container_digest": "sha256:TBD_AFTER_V0_2_0_PUSH"
+    "container_tag": "v0.4.0",
+    "container_digest": "sha256:07dbec15b76fee87e6a638c4c9219cd3857e125e103d8b4643139110e50c8703"
   }
 }

@@ -1,9 +1,10 @@
 {
   "schema_version": 1,
-  "generated_at_utc": "2026-12-03T05:25:18.444182+00:00",
+  "generated_at_utc": "2026-12-05T01:42:55.438147+00:00",
   "shuttle_id": "tr1um-mpw-2027test",
   "shuttle_name": "OpenSUSI TR-1um MPW 2027 Test Shuttle",
   "repository": "OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST",
+  "dry_run": true,
   "top_cell": "AGGREGATED_TOP",
   "grid": {
     "x": 8,
@@ -13,6 +14,7 @@
     "x": 2500.0,
     "y": 2500.0
   },
+  "max_user_tiles": 63,
   "bbox_um": [
     -10000.0,
     -10000.0,
@@ -20,8 +22,10 @@
     10000.0
   ],
   "output_gds": "output/shuttle/ALL_GDSII_MDP.gds",
-  "output_gds_sha256": "2ff5fa5ff0247ec4bd327a7b476c7508a60fd114039ab2a818d2d610e6ee6d1c",
-  "user_count": 5,
+  "output_gds_sha256": "ac6008df4c81ed16c9f607d6206ba413c36dbe4dd53bf26103760195f2b013ec",
+  "user_count": 7,
+  "total_merged_submissions": 7,
+  "superseded_count": 0,
   "entries": [
     {
       "type": "teg",
@@ -46,9 +50,10 @@
       "githubId": "opensusi_poc",
       "projectId": "poc_alu4",
       "submissionSequence": 1,
+      "rawSubmissionSequence": 1,
       "gdsFile": "output/poc_alu4/gds/IP62_poc_alu4.gds",
       "gdsTopCell": "tr_1um_poc_alu4",
-      "gdsSha256": "383ad6d955dd42b1f967db031ba4f8619506b9476f21f9716e6726b2453eac42"
+      "gdsSha256": "e93ea4b3bc84b9f306fcc78cc1ea804baa7d735c0c816d90caf29283477f79b6"
     },
     {
       "type": "user",
@@ -60,9 +65,10 @@
       "githubId": "jun1okamura",
       "projectId": "pwm4_ctrl",
       "submissionSequence": 2,
+      "rawSubmissionSequence": 2,
       "gdsFile": "output/pwm4_ctrl/gds/IP62_pwm4_ctrl.gds",
       "gdsTopCell": "tr_1um_pwm4_ctrl",
-      "gdsSha256": "77cf9640179bac161aaa6b6de7d8eb7d282b6d3ebcfc0a50d6547787f775e75c"
+      "gdsSha256": "d899a28c1b027caf7e5be804353fa52820a6f25a679aa9ca571a66efc2983eb4"
     },
     {
       "type": "user",
@@ -74,9 +80,10 @@
       "githubId": "jun1okamura",
       "projectId": "spi_tx4",
       "submissionSequence": 3,
+      "rawSubmissionSequence": 3,
       "gdsFile": "output/spi_tx4/gds/IP62_spi_tx4.gds",
       "gdsTopCell": "tr_1um_spi_tx4",
-      "gdsSha256": "ea09f1c87922e21cb2340f979642cce2ce433fd1f881a27c0bb3bccea1703de8"
+      "gdsSha256": "484e2391ef016dbaf6f0ae1770491efe27222052c0d97276b56089b41032dd29"
     },
     {
       "type": "user",
@@ -88,9 +95,10 @@
       "githubId": "jun1okamura",
       "projectId": "cnt7seg",
       "submissionSequence": 4,
+      "rawSubmissionSequence": 4,
       "gdsFile": "output/cnt7seg/gds/IP62_cnt7seg.gds",
       "gdsTopCell": "tr_1um_cnt7seg",
-      "gdsSha256": "57ccd11610d71b03a201bcd695bbbd040bca8fceecd9db5accd6e51484024cb3"
+      "gdsSha256": "478115adbe211e3d16a13246129ba16d3799dd93d1eeb2bdb663a3689f3ffd15"
     },
     {
       "type": "user",
@@ -102,35 +110,40 @@
       "githubId": "jun1okamura",
       "projectId": "tpl_alu4",
       "submissionSequence": 5,
+      "rawSubmissionSequence": 5,
       "gdsFile": "output/tpl_alu4/gds/IP62_tpl_alu4.gds",
       "gdsTopCell": "tr_1um_tpl_alu4",
       "gdsSha256": "5d79d0f48a3205029d4be55489b8fb64f3e605ee73ff879a86ee3cba3dd213ad"
     },
     {
-      "type": "fill",
+      "type": "user",
       "tileIndex": 6,
       "row": 0,
       "col": 6,
       "x": 6250.0,
       "y": 8750.0,
-      "githubId": "000_system",
-      "projectId": null,
-      "submissionSequence": null,
-      "gdsFile": "platform/shuttle/system/GDSII_FILL.gds",
-      "gdsTopCell": "tr_1um_000_system"
+      "githubId": "jun1okamura",
+      "projectId": "ord_261203_bk69ca_01",
+      "submissionSequence": 6,
+      "rawSubmissionSequence": 6,
+      "gdsFile": "output/ord_261203_bk69ca_01/gds/IP62_ord_261203_bk69ca_01.gds",
+      "gdsTopCell": "tr_1um_ord_261203_bk69ca_01",
+      "gdsSha256": "a762492fa4b4862602c0c4ea5f4e3dbedded5dc60423054eea818baa73d1db02"
     },
     {
-      "type": "fill",
+      "type": "user",
       "tileIndex": 7,
       "row": 0,
       "col": 7,
       "x": 8750.0,
       "y": 8750.0,
-      "githubId": "000_system",
-      "projectId": null,
-      "submissionSequence": null,
-      "gdsFile": "platform/shuttle/system/GDSII_FILL.gds",
-      "gdsTopCell": "tr_1um_000_system"
+      "githubId": "jun1okamura",
+      "projectId": "ord_261203_ctnj3j_01",
+      "submissionSequence": 7,
+      "rawSubmissionSequence": 7,
+      "gdsFile": "output/ord_261203_ctnj3j_01/gds/IP62_ord_261203_ctnj3j_01.gds",
+      "gdsTopCell": "tr_1um_ord_261203_ctnj3j_01",
+      "gdsSha256": "ddce9e30af210194f1e839fb038fd91f503665740cf1c876ef9033c7efb332bf"
     },
     {
       "type": "fill",

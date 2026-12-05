@@ -33,8 +33,8 @@ geometry:
   site_name: "TR1UM"
   site_width_um: 5.4
   row_height_um: 59.4
-  num_rows: 11
-  row_origin_y_um: 27.0
+  num_rows: 12
+  row_origin_y_um: 86.4
   row_pitch_um: 145.8
   frame_cells:
     - "OSS_FRAME"

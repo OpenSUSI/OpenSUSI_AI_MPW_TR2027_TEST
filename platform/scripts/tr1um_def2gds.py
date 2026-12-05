@@ -21,7 +21,7 @@ ROOT = SCRIPT_DIR.parent.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from config_loader import load_design_and_pdk, parse_pin_order, resolve_output_dir
-from tr1um_place import TR1UM_PAD_GEOM
+from tr1um_place import resolve_floorplan
 
 CORE_OFFSET_X = -920000
 CORE_OFFSET_Y = -920000
@@ -147,7 +147,7 @@ def parse_def(def_path: Path):
     return components, pins, m1_rects, m2_rects, v1_pts
 
 
-def build_core(core_cell, layout, stdcell_gds: Path, components, pins, m1_rects, m2_rects, v1_pts, pin_map, include_frame_bridges=True):
+def build_core(core_cell, layout, stdcell_gds: Path, components, pins, m1_rects, m2_rects, v1_pts, pin_map, fp, include_frame_bridges=True):
     li_m1 = layout.layer(13, 0)
     li_v1 = layout.layer(19, 0)
     li_m2 = layout.layer(20, 0)
@@ -181,7 +181,7 @@ def build_core(core_cell, layout, stdcell_gds: Path, components, pins, m1_rects,
         add_box(core_cell, li_m1 if layer == "METAL1" else li_m2, bx1, by1, bx2, by2)
 
     # =========================================================================
-    # Power Mesh (4 TAP2 Columns across 11 Rows: Row 0 bottom=27um, Row 10 top=1544.4um)
+    # Power Mesh (4 TAP2 Columns across parameterized Rows)
     # =========================================================================
     y_south_vss = -10000 if include_frame_bridges else 0
     y_north_vss = 1850000 if include_frame_bridges else 1840000
@@ -228,10 +228,13 @@ def build_core(core_cell, layout, stdcell_gds: Path, components, pins, m1_rects,
     for xf in range(990000, 1240000, 20000):
         add_box(core_cell, li_m1, xf, 1826000, xf + 8000, 1844000)
 
-    # West & East VSS bridges below y = 300 um (clear of West/East HIZ_VDD buses at y >= 338.3 um)
-    for y_vss in (27000, 172800):
+    # West & East VSS bridges below y = 270 um (clear of P6/P11 and HIZ_VDD buses at y >= 338.3 um)
+    for y_vss_um, on_row in fp["vss_bridges"]:
+        y_vss = int(round(y_vss_um * 1000))
         add_box(core_cell, li_m2, x_west_vss, y_vss, 26000, y_vss + 3400)
         add_box(core_cell, li_m1, 1810000, y_vss, 1836700, y_vss + 3400)
+        if not on_row:
+            add_via1(core_cell, li_m1, li_v1, li_m2, 1811700, y_vss + 1700)
         add_via1(core_cell, li_m1, li_v1, li_m2, 1835000, y_vss + 1700)
         add_box(core_cell, li_m2, 1833300, y_vss, x_east_vss, y_vss + 3400)
 
@@ -250,7 +253,7 @@ def build_core(core_cell, layout, stdcell_gds: Path, components, pins, m1_rects,
     # =========================================================================
     # Generic 14-Signal-Pad Routing (IN / OUT / UNUSED across N, S, W, E)
     # =========================================================================
-    for pad, (edge, pad_c, out_c, hiz_c, in_pin, out_pin) in TR1UM_PAD_GEOM.items():
+    for pad, (edge, pad_c, out_c, hiz_c, in_pin, out_pin) in fp["pad_geom"].items():
         _, direction = pin_map.get(pad, ("", "UNUSED"))
         pc = int(round(pad_c * 1000))
         oc = int(round(out_c * 1000))
@@ -367,11 +370,13 @@ def main() -> None:
     components, pins, m1_rects, m2_rects, v1_pts = parse_def(def_path)
     print(f"DEF loaded: {len(components)} components, {len(pins)} pins, {len(m1_rects)} M1, {len(m2_rects)} M2, {len(v1_pts)} V1.")
 
+    fp = resolve_floorplan(design, pdk)
+
     # 1. Core-only GDS
     lay_core = pya.Layout()
     lay_core.dbu = 0.001
     c_core_only = lay_core.create_cell(top_module)
-    build_core(c_core_only, lay_core, stdcell_gds, components, pins, m1_rects, m2_rects, v1_pts, pin_map, include_frame_bridges=False)
+    build_core(c_core_only, lay_core, stdcell_gds, components, pins, m1_rects, m2_rects, v1_pts, pin_map, fp, include_frame_bridges=False)
     lay_core.write(str(out_core))
     print(f"Wrote {out_core.relative_to(ROOT)}")
 
@@ -400,7 +405,7 @@ def main() -> None:
         c_frame.shapes(li_txt).insert(pya.Text(lbl, pya.Trans(px, py)))
 
     c_core = lay_chip.create_cell(top_module)
-    build_core(c_core, lay_chip, stdcell_gds, components, pins, m1_rects, m2_rects, v1_pts, pin_map, include_frame_bridges=True)
+    build_core(c_core, lay_chip, stdcell_gds, components, pins, m1_rects, m2_rects, v1_pts, pin_map, fp, include_frame_bridges=True)
     c_frame.insert(pya.CellInstArray(c_core.cell_index(), pya.Trans(0, False, CORE_OFFSET_X, CORE_OFFSET_Y)))
 
     c_sub = lay_chip.create_cell(top_cell)

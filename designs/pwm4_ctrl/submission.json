@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at_utc": "2026-12-01T04:39:53.110348+00:00",
+  "generated_at_utc": "2026-12-05T01:41:08.486108+00:00",
   "shuttle_id": "tr1um-mpw-2027test",
   "project_id": "pwm4_ctrl",
   "top_module": "top",
@@ -11,23 +11,23 @@
   "artifacts": {
     "gds": {
       "filename": "tr_1um_pwm4_ctrl.gds",
-      "sha256": "125659a98943a605a979b199d97d60b077342b84bb5aa265255095eaca545ef3"
+      "sha256": "eb22c0188e6cbdb11d69f1637c7ec7e69fd82bbaac2df44abeb1225f0a05588d"
     },
     "spice": {
       "filename": "tr_1um_pwm4_ctrl.cir",
-      "sha256": "f991cadb9d062f3e4b44f9361f43f077633c4b706a5c0fe4fcdd7cebb75f194c"
+      "sha256": "94a72d851714faee5bef53765019b1a52be29f755abb5caf8ce8510ae79c3eda"
     },
     "mdp_gds": {
       "filename": "IP62_pwm4_ctrl.gds",
-      "sha256": "58c960f1a010ce31cd1041b8400ecc19c91a8b96491085496e37f7ef07a20142"
+      "sha256": "d899a28c1b027caf7e5be804353fa52820a6f25a679aa9ca571a66efc2983eb4"
     },
     "bundle": {
       "filename": "tr_1um_pwm4_ctrl_mpw_bundle.tar.gz",
-      "sha256": "498bd3d62ec6d8a6234fef1090465f10044e432963e071604e24b39bb6c4d003"
+      "sha256": "0fe1e7e022501a36fb8a5b4a6f942a87c3d195818506f631fc732c26eb35b820"
     }
   },
   "tools_version": {
-    "container_tag": "v0.3.0",
-    "container_digest": "sha256:TBD_AFTER_V0_3_0_PUSH"
+    "container_tag": "v0.4.0",
+    "container_digest": "sha256:07dbec15b76fee87e6a638c4c9219cd3857e125e103d8b4643139110e50c8703"
   }
 }

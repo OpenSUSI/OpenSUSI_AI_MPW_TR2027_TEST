@@ -26,6 +26,7 @@ from config_loader import (
     repo_root,
     resolve_output_dir,
 )
+from tr1um_place import resolve_floorplan
 
 REQUIRED_PLATFORM_FILES = [
     "README.md",
@@ -331,6 +332,12 @@ def validate_pre(root: Path, project: str | None) -> list[str]:
     clk_port = design.get("targets", {}).get("clock_port", "clk")
     if clk_port and clk_port not in rtl_ports:
         errors.append(f"[TARGETS] clock_port '{clk_port}' not found in RTL module '{top_module}'")
+
+    if pdk.get("flow_driver") == "tr1um_2m" or pdk.get("name") == "tr1um":
+        try:
+            resolve_floorplan(design, pdk)
+        except Exception as exc:
+            errors.append(f"[FLOORPLAN] {exc}")
 
     return errors
 
