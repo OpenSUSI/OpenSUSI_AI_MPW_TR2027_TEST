@@ -4,7 +4,7 @@
 #   1. AI Studio (`GEMINI_API_KEY` + inline `--settings '{"modelProvider":"gemini"}'`)
 #   2. GCP Enterprise / ADC (`google-github-actions/auth@v2`, keyless)
 # ==============================================================================
-name: 04-verify-agy-cli
+name: "Maintainer: Verify agy CLI"
 
 on:
   pull_request:

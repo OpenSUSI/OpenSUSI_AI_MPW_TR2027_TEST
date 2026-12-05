@@ -10,7 +10,7 @@
 #   Stage 4: GDSII         (_stage-4-gdsii.yml)        — KLayout GDSII & SPICE
 #   Stage 5: Verification  (_stage-5-verification.yml) — DRC/LVS/IP62/STA & Report
 # ==============================================================================
-name: 01-design-agent
+name: "1. AI Chip Design"
 
 on:
   issues:

@@ -10,7 +10,7 @@
 #   - custom_url      (Route A): Custom GDSII from GitHub Actions Run URL
 #   - prebuilt_bundle (Route A): Pattern B `*_mpw_bundle.tar.gz` from Release URL
 # ==============================================================================
-name: 01c-promote-order
+name: "2. Order Submission (Wix -> PR)"
 
 on:
   workflow_dispatch:

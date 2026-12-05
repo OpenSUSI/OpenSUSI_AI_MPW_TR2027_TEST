@@ -2,7 +2,7 @@
 # 02-pr-signoff.yml — PR Governance + Container-Native Clean-Room Sign-Off
 # Enforced via GitHub Branch Protection on `main`
 # ==============================================================================
-name: 02-pr-signoff
+name: "3. PR Verification & Sign-Off"
 
 on:
   pull_request:

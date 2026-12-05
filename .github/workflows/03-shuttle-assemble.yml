@@ -1,7 +1,7 @@
 # ==============================================================================
 # 03-shuttle-assemble.yml — Container-Native 8x8 MPW Shuttle GDSII Assembly
 # ==============================================================================
-name: 03-shuttle-assemble
+name: "4. 8x8 Shuttle GDSII Assembly"
 
 on:
   push:
