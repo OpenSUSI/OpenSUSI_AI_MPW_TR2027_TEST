@@ -19,6 +19,17 @@ ai:
   max_total_tokens: 2000000
   command_timeout: "10m"
   print_timeout: "25m"
+  # Stage 0 (AI_trials) inner retry & per-run timeout limits split by shuttle.dry_run
+  # (Outer per-day JST quota is enforced by OpenSUSI_MPW_Portal: DryRun 3/day & 10 total; Prod 10/day)
+  stage0_limits:
+    dry_run:
+      max_trials: 3
+      print_timeout: "12m"
+      watchdog_sec: 900
+    production:
+      max_trials: 8
+      print_timeout: "25m"
+      watchdog_sec: 1800
 
 eda_tools:
   iverilog: "12.0"
