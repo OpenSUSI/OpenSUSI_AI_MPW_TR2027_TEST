@@ -15,7 +15,7 @@ bash platform/flow/run_all.sh --project designs/<project_id>
 This executes in order:
 1. `verify_tool_versions.py` — Checks tool versions against `tools/versions.yaml`
 2. `platform/flow/synth.sh` — `validate.py --stage pre` → RTL Sim → Yosys Synth → Gate-Level Sim
-3. `platform/flow/floorplan.sh` — TR-1um 11-row placement, 4 `TAP2` columns, `FILL3`/`FILL2` decap fill (`FILL1=0`)
+3. `platform/flow/floorplan.sh` — TR-1um 12-row vertically equalized placement (configurable via `design.floorplan`), 4 `TAP2` columns, `FILL3`/`FILL2` decap fill (`FILL1=0`)
 4. `platform/flow/place_route.sh` — OpenROAD GRT → Guide Expansion → DRT (`0` DRC) → Full-Chip GDSII + LVS SPICE
 5. `platform/flow/signoff.sh` — Precheck → KLayout DRC → Strict LVS → MDP & IP62 DRC → OpenSTA → `summary.json`
 6. `validate.py --stage post` + `package.py` — Generates `output/<project_id>/package/<top_cell>_mpw_bundle.tar.gz` and Git-tracked `designs/<project_id>/submission.json`
