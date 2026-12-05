@@ -1,45 +1,33 @@
 {
   "schema_version": 1,
-  "submission_mode": "prebuilt_bundle",
-  "generated_at_utc": "2026-12-02T06:46:29.499316+00:00",
+  "generated_at_utc": "2026-12-05T02:02:29.588554+00:00",
   "shuttle_id": "tr1um-mpw-2027test",
   "project_id": "tpl_alu4",
   "top_module": "top",
   "top_cell": "tr_1um_tpl_alu4",
   "pdk": "tr1um",
   "signoff_status": "PASS",
-  "gcs_uri": "gs://opensusi-eda-2026-mpw-jobs/import-issue-14-tpl_alu4",
-  "source": {
-    "repository": "https://github.com/OpenSUSI/NEW-130E_MPW_template",
-    "commit_sha": "2a7815e6e16b6d85cbcb5994e7722f26bb10f631",
-    "release_tag": "v0.1.0-tpl-alu4",
-    "bundle_url": "https://github.com/OpenSUSI/NEW-130E_MPW_template/releases/download/v0.1.0-tpl-alu4/tr_1um_tpl_alu4_mpw_bundle.tar.gz"
-  },
+  "gcs_uri": "gs://opensusi-mpw-submissions/tr1um-mpw-2027test/tpl_alu4/local",
   "artifacts": {
     "gds": {
       "filename": "tr_1um_tpl_alu4.gds",
-      "sha256": "4c711b7f2a5d7e2a2b56a9b9040f75a2d0f735ba9184fdb805b4a661e32d343c"
-    },
-    "mdp_gds": {
-      "filename": "IP62_tpl_alu4.gds",
-      "sha256": "5d79d0f48a3205029d4be55489b8fb64f3e605ee73ff879a86ee3cba3dd213ad"
-    },
-    "bundle": {
-      "filename": "tr_1um_tpl_alu4_mpw_bundle.tar.gz",
-      "sha256": "1c8c471149619a33a0ea98eea6ad1d380404de68914cb9f505c0632f24c11f5d"
-    },
-    "summary": {
-      "filename": "summary.json",
-      "sha256": "522220066232c1c954a582221408b4bb9df902a0076f8e26b06dd42a78440f61"
+      "sha256": "e68d0a2a32dd7b36ec04cfae0e28f62fd0421f37f7fd0a1149ac5af588030c63"
     },
     "spice": {
       "filename": "tr_1um_tpl_alu4.cir",
-      "sha256": "99d2a33e4988b0547fbc43c5da2f7df09740f926a8f9b0d6f33f25a6ef602214"
+      "sha256": "39cc1da95b5809a84d0afab2d5b10ecae53ae567ee93088e108a07cff24e4a43"
+    },
+    "mdp_gds": {
+      "filename": "IP62_tpl_alu4.gds",
+      "sha256": "a1d0f4d011b7f74903077207b81e23e8383f3ac88ccff2b558d18abe526e146b"
+    },
+    "bundle": {
+      "filename": "tr_1um_tpl_alu4_mpw_bundle.tar.gz",
+      "sha256": "51e95dd538e5b0b1e7dea128c99831d6f5e603b4621c67bc4629034fa05213d6"
     }
   },
   "tools_version": {
     "container_tag": "v0.4.0",
-    "container_digest": "sha256:07dbec15b76fee87e6a638c4c9219cd3857e125e103d8b4643139110e50c8703",
-    "pdk_commit": "235040eef4d733dfabcf1b55e5d5c2378f50350d"
+    "container_digest": "sha256:07dbec15b76fee87e6a638c4c9219cd3857e125e103d8b4643139110e50c8703"
   }
 }
