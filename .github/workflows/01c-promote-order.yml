@@ -146,6 +146,10 @@ jobs:
           dy.write_text(txt, encoding="utf-8")
           print(f"Updated design.yaml for official order_id={oid} (project_id={pid})")
           '
+            SRC_SLUG="${SRC_DIR#designs/}"
+            python3 platform/scripts/export_stage_outputs.py \
+              --project "designs/${PROJECT_ID}" \
+              --promote-from-slug "${SRC_SLUG}"
           else
             echo "=== Route A (${SUBMISSION_MODE}): Recording submission metadata for ${PROJECT_ID} ==="
             rm -rf "designs/${PROJECT_ID}"
@@ -187,6 +191,8 @@ jobs:
               encoding="utf-8",
           )
           '
+            python3 platform/scripts/export_stage_outputs.py \
+              --project "designs/${PROJECT_ID}"
           fi
 
           git add -A "designs/${PROJECT_ID}"

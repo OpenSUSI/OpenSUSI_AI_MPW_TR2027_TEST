@@ -158,6 +158,10 @@ jobs:
           STATE="SUCCEEDED"
           if [[ "${SIGNOFF_RC}" -ne 0 ]]; then
             STATE="FAILED"
+          else
+            python3 platform/scripts/export_stage_outputs.py \
+              --project "${PROJECT_DIR}" \
+              --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           fi
           echo "state=${STATE}" >> "$GITHUB_OUTPUT"
           echo "signoff_rc=${SIGNOFF_RC}" >> "$GITHUB_OUTPUT"
@@ -200,14 +204,19 @@ jobs:
           git config user.name "opensusi-bot"
           git config user.email "bot@opensusi.org"
 
-          # Restore any platform files touched by sync step before committing only designs/<id>/reports/summary.json
+          # Restore any platform files touched by sync step before committing only verified outputs under designs/<id>/
           git reset HEAD -- . || true
           git checkout -- . ":!${PROJECT_DIR}" || true
           git clean -fd -- platform/ tools/ || true
           if [[ "${SHOULD_PUSH}" == "true" && -f "${PROJECT_DIR}/reports/summary.json" && "${SIGNOFF_STATE}" == "SUCCEEDED" ]]; then
             git add "${PROJECT_DIR}/reports/summary.json"
+            for sub in netlist spice gds; do
+              if [[ -d "${PROJECT_DIR}/${sub}" ]]; then
+                git add -A "${PROJECT_DIR}/${sub}"
+              fi
+            done
             if ! git diff --cached --quiet; then
-              git commit -m "chore(${PROJECT_ID}): record verified sign-off summary (${JOB_ID})"
+              git commit -m "chore(${PROJECT_ID}): record verified sign-off outputs (${JOB_ID})"
               git push origin "${BRANCH}"
             fi
           fi

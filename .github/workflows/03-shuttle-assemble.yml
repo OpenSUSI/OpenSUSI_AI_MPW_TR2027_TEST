@@ -113,6 +113,10 @@ jobs:
                   local_mdp.parent.mkdir(parents=True, exist_ok=True)
                   rc = subprocess.run(["gcloud", "storage", "cp", f"{gcs_uri}/gds/{mdp_file}", str(local_mdp)]).returncode
                   fetched = (rc == 0 and local_mdp.is_file())
+                  top_cell = design.get("design", {}).get("top_cell", f"tr_1um_{pid}")
+                  local_draw = root / "output" / pid / "gds" / f"{top_cell}.gds"
+                  if fetched and not local_draw.is_file():
+                      subprocess.run(["gcloud", "storage", "cp", f"{gcs_uri}/gds/{top_cell}.gds", str(local_draw)])
               if not fetched:
                   print(f"Rebuilding merged RTL project designs/{pid} for shuttle assembly...")
                   subprocess.check_call(["bash", "platform/flow/run_all.sh", "--project", f"designs/{pid}"])
@@ -122,6 +126,38 @@ jobs:
         run: |
           set -euo pipefail
           klayout -b -r platform/scripts/assemble_shuttle.py
+
+      - name: Collect Per-Chip GDSII Assets for Release
+        run: |
+          python3 - <<'PY'
+          import shutil, sys
+          from pathlib import Path
+          sys.path.insert(0, "platform/scripts")
+          from config_loader import load_design_and_pdk, load_shuttle
+          from shuttle_slots import collect_merged_slots, get_max_user_tiles, is_dry_run, resolve_tile_slots
+
+          root = Path(".")
+          shuttle = load_shuttle(root)
+          placed, _ = resolve_tile_slots(
+              collect_merged_slots(root),
+              max_user_tiles=get_max_user_tiles(shuttle),
+              dry_run=is_dry_run(shuttle),
+          )
+          chips_dir = root / "output/shuttle/chips"
+          chips_dir.mkdir(parents=True, exist_ok=True)
+          count = 0
+          for slot in placed:
+              pid = slot["project_id"]
+              design, _, _ = load_design_and_pdk(f"designs/{pid}", root)
+              top_cell = design.get("design", {}).get("top_cell", f"tr_1um_{pid}")
+              mdp_file = design.get("signoff", {}).get("mdp", {}).get("file", f"IP62_{pid}.gds")
+              for fname in (f"{top_cell}.gds", mdp_file):
+                  src = root / "output" / pid / "gds" / fname
+                  if src.is_file():
+                      shutil.copy2(src, chips_dir / fname)
+                      count += 1
+          print(f"Collected {count} per-chip GDSII asset(s) into {chips_dir}")
+          PY
 
       - name: Archive Shuttle Outputs to GCS (optional, main only)
         if: github.ref == 'refs/heads/main' && vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCS_SUBMISSIONS_BUCKET != ''
@@ -142,6 +178,13 @@ jobs:
           name: shuttle-all-gdsii-mdp
           path: output/shuttle/ALL_GDSII_MDP.gds
           if-no-files-found: error
+
+      - name: Upload Per-Chip GDSII Assets Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: shuttle-chip-gds
+          path: output/shuttle/chips/*.gds
+          if-no-files-found: ignore
 
       - name: Commit Updated 8x8 Shuttle Views
         if: github.ref == 'refs/heads/main'
@@ -171,16 +214,29 @@ jobs:
           name: shuttle-all-gdsii-mdp
           path: output/shuttle
 
+      - name: Download Per-Chip GDSII Assets
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: shuttle-chip-gds
+          path: output/shuttle/chips
+
       - name: Publish aggregate-current GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          ASSETS=(output/shuttle/ALL_GDSII_MDP.gds)
+          shopt -s nullglob
+          for f in output/shuttle/chips/*.gds; do
+            ASSETS+=("$f")
+          done
+          echo "Publishing ${#ASSETS[@]} GDSII asset(s) to aggregate-current..."
           if gh release view aggregate-current --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload aggregate-current output/shuttle/ALL_GDSII_MDP.gds --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release upload aggregate-current "${ASSETS[@]}" --repo "${GITHUB_REPOSITORY}" --clobber
           else
-            gh release create aggregate-current output/shuttle/ALL_GDSII_MDP.gds \
+            gh release create aggregate-current "${ASSETS[@]}" \
               --repo "${GITHUB_REPOSITORY}" \
               --target main --title "Current Aggregate GDS (8x8 TR-1um)" \
-              --notes "Automatically assembled 8x8 TR-1um MPW shuttle GDSII." --latest
+              --notes "Automatically assembled 8x8 TR-1um MPW shuttle GDSII and per-chip Drawing/IP62 GDSII assets." --latest
           fi
