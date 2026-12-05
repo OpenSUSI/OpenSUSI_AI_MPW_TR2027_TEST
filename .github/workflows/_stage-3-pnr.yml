@@ -53,10 +53,10 @@ jobs:
           git fetch origin "${PLATFORM_REF}" --depth=1
           git checkout "origin/${PLATFORM_REF}" -- platform/flow platform/scripts tools/
 
-      - name: Download Stage 2 Artifact (Synthesized Netlists)
+      - name: Download Stage 2 Artifact (Mapped Netlists)
         uses: actions/download-artifact@v4
         with:
-          name: stage2-synth-mapping-${{ inputs.project_id }}-${{ github.run_number }}
+          name: stage2-mapping-${{ inputs.project_id }}-${{ github.run_number }}
           path: output/${{ inputs.project_id }}
 
       - name: Pull Pinned EDA Container Image
