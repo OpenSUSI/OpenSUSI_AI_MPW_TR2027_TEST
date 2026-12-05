@@ -33,8 +33,10 @@ module tb_top;
     always #50 clk = ~clk;
 
     reg [9:0] expected_sr;
-    reg [9:0] expected_q;
-    reg       expected_out;
+    reg [9:0] expected_q1;
+    reg [9:0] expected_q2;
+    reg       expected_out1;
+    reg       expected_out2;
     integer i;
     integer tests_passed;
     reg [15:0] lfsr;
@@ -65,9 +67,11 @@ module tb_top;
             ein = ein_val;
             @(posedge clk);
             #10;
-            expected_q   = ein_val ? expected_sr : 10'b0;
-            expected_out = expected_sr[9];
-            expected_sr  = {expected_sr[8:0], bit_val};
+            expected_q2   = expected_q1;
+            expected_out2 = expected_out1;
+            expected_q1   = ein_val ? expected_sr : 10'b0;
+            expected_out1 = expected_sr[9];
+            expected_sr   = {expected_sr[8:0], bit_val};
         end
     endtask
 
@@ -75,74 +79,86 @@ module tb_top;
         tests_passed = 0;
         din = 1'b0;
         ein = 1'b0;
-        expected_sr  = 10'b0;
-        expected_q   = 10'b0;
-        expected_out = 1'b0;
+        expected_sr   = 10'b0;
+        expected_q1   = 10'b0;
+        expected_q2   = 10'b0;
+        expected_out1 = 1'b0;
+        expected_out2 = 1'b0;
         lfsr = 16'hACE1;
 
-        // 1. First clock edge with ein=0 latches 0 into q_reg even before shift register is flushed
+        // 1. Two clock edges with ein=0 latch 0 through both output stages (q_reg1 -> q_reg2)
+        shift_bit(1'b0, 1'b0);
         shift_bit(1'b0, 1'b0);
         if (q_bus !== 10'b0000000000) begin
-            $display("FAIL [first_clk_ein_low]: q_bus=%b, expected=0000000000", q_bus);
+            $display("FAIL [two_clk_ein_low]: q_bus=%b, expected=0000000000", q_bus);
             $fatal(1);
         end
         tests_passed = tests_passed + 1;
 
-        // 2. Flush remaining 10 cycles with zeros so sr_q, q_reg, and out_reg are all 0
+        // 2. Flush remaining 10 cycles with zeros so sr_q, q_reg1/2, and out_reg1/2 are all 0
         for (i = 0; i < 10; i = i + 1) begin
             shift_bit(1'b0, 1'b0);
         end
-        expected_sr  = 10'b0;
-        expected_q   = 10'b0;
-        expected_out = 1'b0;
+        expected_sr   = 10'b0;
+        expected_q1   = 10'b0;
+        expected_q2   = 10'b0;
+        expected_out1 = 1'b0;
+        expected_out2 = 1'b0;
         check_outputs(10'b0000000000, 1'b0, "flush_zero_ein0");
 
         // Clock once with ein=1 and verify outputs remain 0
         shift_bit(1'b0, 1'b1);
         check_outputs(10'b0000000000, 1'b0, "flush_zero_ein1");
 
-        // 3. Walking-1 across all 10 stages (verify 1-cycle output register latency)
+        // 3. Walking-1 across all 10 stages (verify 2-cycle output register latency)
         shift_bit(1'b1, 1'b1);
-        // sr_q is now 10'b0000000001, but registered q_bus still holds previous 0
-        check_outputs(10'b0000000000, 1'b0, "walk1_latency");
+        // Cycle 1: sr_q is 10'b0000000001, q_reg1=0, q_reg2=0
+        check_outputs(10'b0000000000, 1'b0, "walk1_latency_1");
+        shift_bit(1'b0, 1'b1);
+        // Cycle 2: sr_q is 10'b0000000010, q_reg1=10'b0000000001, q_reg2=0
+        check_outputs(10'b0000000000, 1'b0, "walk1_latency_2");
         for (i = 0; i < 10; i = i + 1) begin
             shift_bit(1'b0, 1'b1);
-            check_outputs(expected_q, expected_out, "walk1_shift");
+            check_outputs(expected_q2, expected_out2, "walk1_shift");
         end
         // Shift one more 0 to clear registered outputs
         shift_bit(1'b0, 1'b1);
         check_outputs(10'b0000000000, 1'b0, "walk1_clear");
 
-        // 4. Shift alternating pattern 10'b1010101010 with ein=0 (verify out is ungated & registered)
+        // 4. Shift alternating pattern 10'b1010101010 with ein=0 (verify out is ungated & 2-stage registered)
         for (i = 9; i >= 0; i = i - 1) begin
             shift_bit((i % 2 == 1) ? 1'b1 : 1'b0, 1'b0);
-            check_outputs(10'b0000000000, expected_out, "alt_shift_ein0");
+            check_outputs(10'b0000000000, expected_out2, "alt_shift_ein0");
         end
 
         // 5. Verify outputs do NOT change asynchronously when ein toggles between clock edges
         #5;
         ein = 1'b1;
         #5;
-        check_outputs(10'b0000000000, expected_out, "no_async_ein_hi");
+        check_outputs(10'b0000000000, expected_out2, "no_async_ein_hi");
 
-        // Clock once with ein=1 to latch 10'b1010101010 into q_reg (and sr_q[9]=1 into out_reg)
+        // Clock 1 with ein=1: latches 10'b1010101010 into q_reg1; q_reg2 still holds 0
         shift_bit(1'b0, 1'b1);
-        check_outputs(10'b1010101010, 1'b1, "sync_ein_hi_latch");
+        check_outputs(10'b0000000000, expected_out2, "sync_ein_hi_stage1");
 
-        // Deassert ein=0 without clocking: registered outputs must hold 10'b1010101010
-        #5;
-        ein = 1'b0;
-        #5;
-        check_outputs(10'b1010101010, 1'b1, "no_async_ein_low");
-
-        // Clock once with ein=0 to latch 0 into q_reg while out reflects registered sr_q[9]
+        // Clock 2 with ein=0: q_reg2 latches 10'b1010101010 from q_reg1, out_reg2 latches 1 from out_reg1
         shift_bit(1'b0, 1'b0);
-        check_outputs(10'b0000000000, expected_out, "sync_ein_low_latch");
+        check_outputs(10'b1010101010, 1'b1, "sync_ein_hi_stage2");
 
-        // 6. All-ones pattern (10 cycles to fill sr_q + 1 cycle to latch into outputs)
-        for (i = 0; i < 11; i = i + 1) begin
+        // Toggle ein without clocking: registered outputs must hold 10'b1010101010
+        #5;
+        ein = 1'b1;
+        #5;
+        check_outputs(10'b1010101010, 1'b1, "no_async_ein_toggle");
+
+        // Clock 3 with ein=0: q_reg2 latches 0 from q_reg1
+        shift_bit(1'b0, 1'b0);
+        check_outputs(10'b0000000000, expected_out2, "sync_ein_low_stage2");
+
+        // 6. All-ones pattern (10 cycles to fill sr_q + 2 cycles to propagate through both output stages)
+        for (i = 0; i < 12; i = i + 1) begin
             shift_bit(1'b1, 1'b1);
-            check_outputs(expected_q, expected_out, "all_ones");
+            check_outputs(expected_q2, expected_out2, "all_ones");
         end
         check_outputs(10'b1111111111, 1'b1, "all_ones_final");
 
@@ -150,10 +166,10 @@ module tb_top;
         for (i = 0; i < 64; i = i + 1) begin
             lfsr = {lfsr[14:0], lfsr[15] ^ lfsr[13] ^ lfsr[12] ^ lfsr[10]};
             shift_bit(lfsr[0], lfsr[1]);
-            check_outputs(expected_q, expected_out, "prbs_stream");
+            check_outputs(expected_q2, expected_out2, "prbs_stream");
         end
 
-        $display("PASS: c4003 registered 10-bit SIPO shift register verified (%0d checks passed)", tests_passed);
+        $display("PASS: c4003 2-stage registered 10-bit SIPO shift register verified (%0d checks passed)", tests_passed);
         $finish;
     end
 
