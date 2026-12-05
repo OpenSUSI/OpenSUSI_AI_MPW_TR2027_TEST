@@ -54,6 +54,9 @@ on:
         type: string
         required: false
         default: "true"
+      stage1_result:
+        type: string
+        required: true
       stage2_result:
         type: string
         required: true
@@ -94,11 +97,18 @@ jobs:
           git fetch origin "${PLATFORM_REF}" --depth=1
           git checkout "origin/${PLATFORM_REF}" -- platform/flow platform/scripts tools/
 
-      - name: Download Stage 2 Artifact (Synthesized Netlists & Sim Logs)
+      - name: Download Stage 1 Artifact (RTL Simulation Log)
+        if: inputs.stage1_result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: stage1-rtl-sim-${{ inputs.project_id }}-${{ github.run_number }}
+          path: output/${{ inputs.project_id }}/logs
+
+      - name: Download Stage 2 Artifact (Mapped Netlists & GL Sim Log)
         if: inputs.stage2_result == 'success'
         uses: actions/download-artifact@v4
         with:
-          name: stage2-synth-mapping-${{ inputs.project_id }}-${{ github.run_number }}
+          name: stage2-mapping-${{ inputs.project_id }}-${{ github.run_number }}
           path: output/${{ inputs.project_id }}
 
       - name: Download Stage 3 Artifact (Placed/Routed DEF & Route Logs)
@@ -116,7 +126,7 @@ jobs:
           path: output/${{ inputs.project_id }}
 
       - name: Pull Pinned EDA Container Image
-        if: inputs.stage2_result == 'success' && inputs.stage3_result == 'success' && inputs.stage4_result == 'success'
+        if: inputs.stage1_result == 'success' && inputs.stage2_result == 'success' && inputs.stage3_result == 'success' && inputs.stage4_result == 'success'
         env:
           GITHUB_TOKEN: ${{ github.token }}
           EDA_IMAGE: ${{ inputs.eda_image }}
@@ -129,7 +139,7 @@ jobs:
 
       - name: Run Stage 5 (Precheck -> DRC -> Strict LVS -> MDP/IP62 -> OpenSTA -> Summary)
         id: signoff
-        if: inputs.stage2_result == 'success' && inputs.stage3_result == 'success' && inputs.stage4_result == 'success'
+        if: inputs.stage1_result == 'success' && inputs.stage2_result == 'success' && inputs.stage3_result == 'success' && inputs.stage4_result == 'success'
         env:
           EDA_IMAGE: ${{ inputs.eda_image }}
           PROJECT_DIR: ${{ inputs.project_dir }}
@@ -179,6 +189,7 @@ jobs:
           SHOULD_PUSH: ${{ inputs.should_push }}
           HARNESS_LABEL: ${{ inputs.harness_label }}
           ENT_MODE: ${{ inputs.entitlement_mode }}
+          STAGE1_RES: ${{ inputs.stage1_result }}
           STAGE2_RES: ${{ inputs.stage2_result }}
           STAGE3_RES: ${{ inputs.stage3_result }}
           STAGE4_RES: ${{ inputs.stage4_result }}
@@ -196,7 +207,7 @@ jobs:
           if [[ "${SHOULD_PUSH}" == "true" && -f "${PROJECT_DIR}/reports/summary.json" && "${SIGNOFF_STATE}" == "SUCCEEDED" ]]; then
             git add "${PROJECT_DIR}/reports/summary.json"
             if ! git diff --cached --quiet; then
-              git commit -m "chore(${PROJECT_ID}): record verified 5-stage sign-off summary (${JOB_ID})"
+              git commit -m "chore(${PROJECT_ID}): record verified sign-off summary (${JOB_ID})"
               git push origin "${BRANCH}"
             fi
           fi
@@ -214,25 +225,27 @@ jobs:
             esac
           }
 
+          S1_ICON="$(icon_for "${STAGE1_RES}")"
           S2_ICON="$(icon_for "${STAGE2_RES}")"
           S3_ICON="$(icon_for "${STAGE3_RES}")"
           S4_ICON="$(icon_for "${STAGE4_RES}")"
           S5_ICON="$(icon_for "${SIGNOFF_STATE}")"
 
           JOB_STATE="FAILED"
-          if [[ "${STAGE2_RES}" == "success" && "${STAGE3_RES}" == "success" && "${STAGE4_RES}" == "success" && "${SIGNOFF_STATE}" == "SUCCEEDED" ]]; then
+          if [[ "${STAGE1_RES}" == "success" && "${STAGE2_RES}" == "success" && "${STAGE3_RES}" == "success" && "${STAGE4_RES}" == "success" && "${SIGNOFF_STATE}" == "SUCCEEDED" ]]; then
             JOB_STATE="SUCCEEDED"
           fi
 
           PIPELINE_MD=$(cat <<EOF
-          ### 5-Stage ASIC Design Flow
-          | Stage | Flow Step | Status |
+          ### Design & Clean-Room Verification Flow (Stage 0 → Stage 1..5)
+          | Stage | Phase / Flow Step | Status |
           | :---: | :--- | :---: |
-          | **1** | AI RTL Gen (\`agy\`) | ✅ PASS |
-          | **2** | Synthesis & Mapping (\`iverilog\` / \`Yosys\`) | ${S2_ICON} |
-          | **3** | Floorplan & PnR (\`tr1um_place\` / \`OpenROAD\`) | ${S3_ICON} |
-          | **4** | GDSII Assembly (\`KLayout\` DEF→GDS & SPICE) | ${S4_ICON} |
-          | **5** | Sign-Off Verification (Precheck / DRC / LVS / IP62 / STA) | ${S5_ICON} |
+          | **0** | **AI_trials** (\`agy\` autonomous design exploration) | ✅ DONE |
+          | **1** | **RTL_sim** (Pre-Validate & \`iverilog\` RTL Simulation) | ${S1_ICON} |
+          | **2** | **Mapping** (\`Yosys\` Synthesis/Stdcell Map & GL Sim) | ${S2_ICON} |
+          | **3** | **PnR** (\`tr1um_place\` Floorplan & \`OpenROAD\` Route) | ${S3_ICON} |
+          | **4** | **GDSII** (\`KLayout\` DEF→GDS & LVS SPICE) | ${S4_ICON} |
+          | **5** | **Verification** (Precheck / DRC / LVS / IP62 / OpenSTA) | ${S5_ICON} |
           EOF
           )
 
@@ -318,6 +331,7 @@ jobs:
 
       - name: Enforce Final Verification Exit Status
         env:
+          STAGE1_RES: ${{ inputs.stage1_result }}
           STAGE2_RES: ${{ inputs.stage2_result }}
           STAGE3_RES: ${{ inputs.stage3_result }}
           STAGE4_RES: ${{ inputs.stage4_result }}
@@ -325,8 +339,8 @@ jobs:
           AGY_RC: ${{ inputs.agy_rc }}
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [[ "${STAGE2_RES}" != "success" || "${STAGE3_RES}" != "success" || "${STAGE4_RES}" != "success" || "${SIGNOFF_RC}" != "0" ]]; then
-            echo "ERROR: Pipeline did not pass all 5 stages (s2=${STAGE2_RES}, s3=${STAGE3_RES}, s4=${STAGE4_RES}, signoff_rc=${SIGNOFF_RC})." >&2
+          if [[ "${STAGE1_RES}" != "success" || "${STAGE2_RES}" != "success" || "${STAGE3_RES}" != "success" || "${STAGE4_RES}" != "success" || "${SIGNOFF_RC}" != "0" ]]; then
+            echo "ERROR: Pipeline did not pass all deterministic stages (s1=${STAGE1_RES}, s2=${STAGE2_RES}, s3=${STAGE3_RES}, s4=${STAGE4_RES}, signoff_rc=${SIGNOFF_RC})." >&2
             exit 1
           fi
           if [[ "${EVENT_NAME}" == "workflow_dispatch" && "${AGY_RC}" != "0" ]]; then

@@ -1,14 +1,11 @@
 # ==============================================================================
-# Stage 1: AI RTL Gen (AuthZ -> Branch Scaffold -> Antigravity CLI Closed-Loop)
+# Stage 0: AI_trials (AuthZ -> Branch Scaffold -> Antigravity CLI Closed-Loop)
 # Reusable workflow called by 01-design-agent.yml
 #
-# Policy Alpha:
-#   The AI agent (`agy`) autonomously authors RTL, timing constraints, pin order,
-#   and self-checking testbench inside `designs/<project_id>/`, iterating locally
-#   until 10-gate PASS, then commits the clean design sources to the design branch
-#   for deterministic stage-by-stage verification in Stages 2..5.
+# Separates AI design exploration (Stage 0) from deterministic non-AI chip
+# re-verification (Stages 1..5: RTL_sim -> Mapping -> PnR -> GDSII -> Verification).
 # ==============================================================================
-name: "Stage 1: AI RTL Gen"
+name: "Stage 0: AI_trials"
 
 on:
   workflow_call:
@@ -43,30 +40,30 @@ on:
         default: false
     outputs:
       run_pipeline:
-        description: "true when authz+auth succeeded and Stages 2..5 should run"
-        value: ${{ jobs.rtl-gen.outputs.run_pipeline }}
+        description: "true when authz+auth succeeded and deterministic Stages 1..5 should run"
+        value: ${{ jobs.ai-trials.outputs.run_pipeline }}
       project_id:
-        value: ${{ jobs.rtl-gen.outputs.project_id }}
+        value: ${{ jobs.ai-trials.outputs.project_id }}
       project_dir:
-        value: ${{ jobs.rtl-gen.outputs.project_dir }}
+        value: ${{ jobs.ai-trials.outputs.project_dir }}
       branch:
-        value: ${{ jobs.rtl-gen.outputs.branch }}
+        value: ${{ jobs.ai-trials.outputs.branch }}
       eda_image:
-        value: ${{ jobs.rtl-gen.outputs.eda_image }}
+        value: ${{ jobs.ai-trials.outputs.eda_image }}
       job_id:
-        value: ${{ jobs.rtl-gen.outputs.job_id }}
+        value: ${{ jobs.ai-trials.outputs.job_id }}
       agy_rc:
-        value: ${{ jobs.rtl-gen.outputs.agy_rc }}
+        value: ${{ jobs.ai-trials.outputs.agy_rc }}
       harness_label:
-        value: ${{ jobs.rtl-gen.outputs.harness_label }}
+        value: ${{ jobs.ai-trials.outputs.harness_label }}
       entitlement_mode:
-        value: ${{ jobs.rtl-gen.outputs.entitlement_mode }}
+        value: ${{ jobs.ai-trials.outputs.entitlement_mode }}
       is_pr_comment:
-        value: ${{ jobs.rtl-gen.outputs.is_pr_comment }}
+        value: ${{ jobs.ai-trials.outputs.is_pr_comment }}
       issue_number:
-        value: ${{ jobs.rtl-gen.outputs.issue_number }}
+        value: ${{ jobs.ai-trials.outputs.issue_number }}
       should_push:
-        value: ${{ jobs.rtl-gen.outputs.should_push }}
+        value: ${{ jobs.ai-trials.outputs.should_push }}
 
 permissions:
   contents: write
@@ -80,8 +77,8 @@ defaults:
     shell: bash
 
 jobs:
-  rtl-gen:
-    name: "AI RTL Gen (agy)"
+  ai-trials:
+    name: "AI_trials (agy)"
     runs-on: ${{ vars.DESIGN_AGENT_RUNNER || 'ubuntu-24.04' }}
     outputs:
       run_pipeline: ${{ steps.meta.outputs.run_pipeline }}
@@ -351,7 +348,7 @@ jobs:
             echo "branch=${BRANCH}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Notify Issue/PR (5-Stage Pipeline Starting)
+      - name: Notify Issue/PR (Stage 0 AI_trials + Stage 1..5 Flow Starting)
         if: github.event_name != 'workflow_dispatch' && steps.authz.outputs.approved == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -376,7 +373,7 @@ jobs:
             cat > /tmp/msg.md <<EOF
           🚀 Design branch \`${BRANCH}\` ready (\`${PROJECT_DIR}/\`).
 
-          Launching 5-stage ASIC design pipeline (**1. AI RTL Gen → 2. Synthesis & Mapping → 3. Floorplan & PnR → 4. GDSII Assembly → 5. Sign-Off Verification**) with ${MODE_DESC}...
+          Launching **Stage 0: AI_trials** (${MODE_DESC}) followed by deterministic clean-room re-verification (**1. RTL_sim → 2. Mapping → 3. PnR → 4. GDSII → 5. Verification**)...
           - Track live stage progress: [Actions Run #${{ github.run_number }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
           EOF
           else
@@ -571,17 +568,17 @@ jobs:
             echo "No changes in ${PROJECT_DIR} to commit."
           fi
 
-      - name: Upload Stage 1 Artifact (AI Agent Telemetry)
+      - name: Upload Stage 0 Artifact (AI_trials Telemetry)
         if: always() && steps.scaffold.outputs.project_id != ''
         uses: actions/upload-artifact@v4
         with:
-          name: stage1-rtl-gen-${{ steps.scaffold.outputs.project_id }}-${{ github.run_number }}
+          name: stage0-ai-trials-${{ steps.scaffold.outputs.project_id }}-${{ github.run_number }}
           path: |
             output/${{ steps.scaffold.outputs.project_id }}/logs/agy_cli.jsonl
             output/${{ steps.scaffold.outputs.project_id }}/logs/antigravity_agent.log
           if-no-files-found: ignore
 
-      - name: Emit Stage 1 Outputs
+      - name: Emit Stage 0 Outputs
         id: meta
         env:
           APPROVED: ${{ steps.authz.outputs.approved }}

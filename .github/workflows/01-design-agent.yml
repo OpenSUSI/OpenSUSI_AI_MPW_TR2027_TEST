@@ -1,13 +1,14 @@
 # ==============================================================================
-# 01-design-agent.yml — 5-Stage AI-Assisted ASIC Design Pipeline Orchestrator
+# 01-design-agent.yml — AI_trials (Stage 0) + Clean-Room ASIC Flow (Stage 1..5)
 # OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST
 #
-# Visualizes the complete chip design flow as 5 independent reusable workflows:
-#   Stage 1: AI RTL Gen             (_stage-1-rtl-gen.yml)
-#   Stage 2: Synthesis & Mapping    (_stage-2-synth-mapping.yml)
-#   Stage 3: Floorplan & PnR        (_stage-3-pnr.yml)
-#   Stage 4: GDSII Assembly         (_stage-4-gdsii.yml)
-#   Stage 5: Sign-Off Verification  (_stage-5-verification.yml)
+# Separates AI design exploration from deterministic, non-AI re-verification:
+#   Stage 0: AI_trials     (_stage-0-ai-trials.yml)    — AI agent design loop
+#   Stage 1: RTL_sim       (_stage-1-rtl-sim.yml)      — Pre-Validate & RTL Sim
+#   Stage 2: Mapping       (_stage-2-mapping.yml)      — Yosys Mapping & GL Sim
+#   Stage 3: PnR           (_stage-3-pnr.yml)          — Floorplan & OpenROAD Route
+#   Stage 4: GDSII         (_stage-4-gdsii.yml)        — KLayout GDSII & SPICE
+#   Stage 5: Verification  (_stage-5-verification.yml) — DRC/LVS/IP62/STA & Report
 # ==============================================================================
 name: 01-design-agent
 
@@ -70,14 +71,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  stage-1-rtl-gen:
-    name: "1. AI RTL Gen"
+  stage-0-ai-trials:
+    name: "0. AI_trials"
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
       (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'approved' && contains(github.event.issue.labels.*.name, 'chip-design')) ||
       (github.event_name == 'issue_comment' && (startsWith(github.event.comment.body, '/agy') || startsWith(github.event.comment.body, '/gemini')))
-    uses: ./.github/workflows/_stage-1-rtl-gen.yml
+    uses: ./.github/workflows/_stage-0-ai-trials.yml
     with:
       dispatch_project_id: ${{ inputs.project_id || '' }}
       dispatch_branch: ${{ inputs.branch || '' }}
@@ -88,64 +89,78 @@ jobs:
       dispatch_push_changes: ${{ inputs.push_changes == true }}
     secrets: inherit
 
-  stage-2-synth-mapping:
-    name: "2. Synthesis & Mapping"
-    needs: [stage-1-rtl-gen]
-    if: needs.stage-1-rtl-gen.outputs.run_pipeline == 'true'
-    uses: ./.github/workflows/_stage-2-synth-mapping.yml
+  stage-1-rtl-sim:
+    name: "1. RTL_sim"
+    needs: [stage-0-ai-trials]
+    if: needs.stage-0-ai-trials.outputs.run_pipeline == 'true'
+    uses: ./.github/workflows/_stage-1-rtl-sim.yml
     with:
-      project_id: ${{ needs.stage-1-rtl-gen.outputs.project_id }}
-      project_dir: ${{ needs.stage-1-rtl-gen.outputs.project_dir }}
-      branch: ${{ needs.stage-1-rtl-gen.outputs.branch }}
-      eda_image: ${{ needs.stage-1-rtl-gen.outputs.eda_image }}
+      project_id: ${{ needs.stage-0-ai-trials.outputs.project_id }}
+      project_dir: ${{ needs.stage-0-ai-trials.outputs.project_dir }}
+      branch: ${{ needs.stage-0-ai-trials.outputs.branch }}
+      eda_image: ${{ needs.stage-0-ai-trials.outputs.eda_image }}
+      platform_ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
+    secrets: inherit
+
+  stage-2-mapping:
+    name: "2. Mapping"
+    needs: [stage-0-ai-trials, stage-1-rtl-sim]
+    if: needs.stage-0-ai-trials.outputs.run_pipeline == 'true' && needs.stage-1-rtl-sim.result == 'success'
+    uses: ./.github/workflows/_stage-2-mapping.yml
+    with:
+      project_id: ${{ needs.stage-0-ai-trials.outputs.project_id }}
+      project_dir: ${{ needs.stage-0-ai-trials.outputs.project_dir }}
+      branch: ${{ needs.stage-0-ai-trials.outputs.branch }}
+      eda_image: ${{ needs.stage-0-ai-trials.outputs.eda_image }}
       platform_ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
     secrets: inherit
 
   stage-3-pnr:
-    name: "3. Floorplan & PnR"
-    needs: [stage-1-rtl-gen, stage-2-synth-mapping]
-    if: needs.stage-1-rtl-gen.outputs.run_pipeline == 'true' && needs.stage-2-synth-mapping.result == 'success'
+    name: "3. PnR"
+    needs: [stage-0-ai-trials, stage-2-mapping]
+    if: needs.stage-0-ai-trials.outputs.run_pipeline == 'true' && needs.stage-2-mapping.result == 'success'
     uses: ./.github/workflows/_stage-3-pnr.yml
     with:
-      project_id: ${{ needs.stage-1-rtl-gen.outputs.project_id }}
-      project_dir: ${{ needs.stage-1-rtl-gen.outputs.project_dir }}
-      branch: ${{ needs.stage-1-rtl-gen.outputs.branch }}
-      eda_image: ${{ needs.stage-1-rtl-gen.outputs.eda_image }}
+      project_id: ${{ needs.stage-0-ai-trials.outputs.project_id }}
+      project_dir: ${{ needs.stage-0-ai-trials.outputs.project_dir }}
+      branch: ${{ needs.stage-0-ai-trials.outputs.branch }}
+      eda_image: ${{ needs.stage-0-ai-trials.outputs.eda_image }}
       platform_ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
     secrets: inherit
 
   stage-4-gdsii:
-    name: "4. GDSII Assembly"
-    needs: [stage-1-rtl-gen, stage-3-pnr]
-    if: needs.stage-1-rtl-gen.outputs.run_pipeline == 'true' && needs.stage-3-pnr.result == 'success'
+    name: "4. GDSII"
+    needs: [stage-0-ai-trials, stage-3-pnr]
+    if: needs.stage-0-ai-trials.outputs.run_pipeline == 'true' && needs.stage-3-pnr.result == 'success'
     uses: ./.github/workflows/_stage-4-gdsii.yml
     with:
-      project_id: ${{ needs.stage-1-rtl-gen.outputs.project_id }}
-      project_dir: ${{ needs.stage-1-rtl-gen.outputs.project_dir }}
-      branch: ${{ needs.stage-1-rtl-gen.outputs.branch }}
-      eda_image: ${{ needs.stage-1-rtl-gen.outputs.eda_image }}
+      project_id: ${{ needs.stage-0-ai-trials.outputs.project_id }}
+      project_dir: ${{ needs.stage-0-ai-trials.outputs.project_dir }}
+      branch: ${{ needs.stage-0-ai-trials.outputs.branch }}
+      eda_image: ${{ needs.stage-0-ai-trials.outputs.eda_image }}
       platform_ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
     secrets: inherit
 
   stage-5-verification:
-    name: "5. Sign-Off Verification"
-    needs: [stage-1-rtl-gen, stage-2-synth-mapping, stage-3-pnr, stage-4-gdsii]
-    if: always() && needs.stage-1-rtl-gen.outputs.run_pipeline == 'true'
+    name: "5. Verification"
+    needs: [stage-0-ai-trials, stage-1-rtl-sim, stage-2-mapping, stage-3-pnr, stage-4-gdsii]
+    if: always() && needs.stage-0-ai-trials.outputs.run_pipeline == 'true'
     uses: ./.github/workflows/_stage-5-verification.yml
     with:
-      project_id: ${{ needs.stage-1-rtl-gen.outputs.project_id }}
-      project_dir: ${{ needs.stage-1-rtl-gen.outputs.project_dir }}
-      branch: ${{ needs.stage-1-rtl-gen.outputs.branch }}
-      eda_image: ${{ needs.stage-1-rtl-gen.outputs.eda_image }}
+      project_id: ${{ needs.stage-0-ai-trials.outputs.project_id }}
+      project_dir: ${{ needs.stage-0-ai-trials.outputs.project_dir }}
+      branch: ${{ needs.stage-0-ai-trials.outputs.branch }}
+      eda_image: ${{ needs.stage-0-ai-trials.outputs.eda_image }}
       platform_ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || 'main' }}
-      job_id: ${{ needs.stage-1-rtl-gen.outputs.job_id }}
-      agy_rc: ${{ needs.stage-1-rtl-gen.outputs.agy_rc }}
-      harness_label: ${{ needs.stage-1-rtl-gen.outputs.harness_label }}
-      entitlement_mode: ${{ needs.stage-1-rtl-gen.outputs.entitlement_mode }}
-      is_pr_comment: ${{ needs.stage-1-rtl-gen.outputs.is_pr_comment }}
-      issue_number: ${{ needs.stage-1-rtl-gen.outputs.issue_number }}
-      should_push: ${{ needs.stage-1-rtl-gen.outputs.should_push }}
-      stage2_result: ${{ needs.stage-2-synth-mapping.result }}
+      job_id: ${{ needs.stage-0-ai-trials.outputs.job_id }}
+      agy_rc: ${{ needs.stage-0-ai-trials.outputs.agy_rc }}
+      harness_label: ${{ needs.stage-0-ai-trials.outputs.harness_label }}
+      entitlement_mode: ${{ needs.stage-0-ai-trials.outputs.entitlement_mode }}
+      is_pr_comment: ${{ needs.stage-0-ai-trials.outputs.is_pr_comment }}
+      issue_number: ${{ needs.stage-0-ai-trials.outputs.issue_number }}
+      should_push: ${{ needs.stage-0-ai-trials.outputs.should_push }}
+      stage1_result: ${{ needs.stage-1-rtl-sim.result }}
+      stage2_result: ${{ needs.stage-2-mapping.result }}
       stage3_result: ${{ needs.stage-3-pnr.result }}
       stage4_result: ${{ needs.stage-4-gdsii.result }}
     secrets: inherit

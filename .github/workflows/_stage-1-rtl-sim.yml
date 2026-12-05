@@ -1,11 +1,11 @@
 # ==============================================================================
-# Stage 2: Synthesis & Mapping (Pre-Validate -> RTL Sim -> Yosys -> GL Sim)
+# Stage 1: RTL Check & Simulation (Pre-Validate + iverilog RTL Functional Sim)
 # Reusable workflow called by 01-design-agent.yml
 #
-# Runs completely air-gapped (--network=none) inside pinned opensusi-eda image.
-# Produces synthesized gate-level Verilog netlists & cell statistics for Stage 3+.
+# First deterministic, non-AI stage after Stage 0 (AI_trials).
+# Validates design.yaml / pin_order.cfg schema and verifies RTL behavior.
 # ==============================================================================
-name: "Stage 2: Synthesis & Mapping"
+name: "Stage 1: RTL_sim"
 
 on:
   workflow_call:
@@ -36,8 +36,8 @@ defaults:
     shell: bash
 
 jobs:
-  synth-mapping:
-    name: "RTL Sim & Yosys Mapping"
+  rtl-sim:
+    name: "Pre-Validate & RTL Sim"
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Design Branch (with TR-1um PDK submodule)
@@ -65,7 +65,7 @@ jobs:
           fi
           docker pull "${EDA_IMAGE}"
 
-      - name: Run Stage 2 (Pre-Validate -> RTL Sim -> Yosys Synthesis -> Gate-Level Sim)
+      - name: Run Stage 1 (Pre-Validate & iverilog RTL Simulation)
         env:
           EDA_IMAGE: ${{ inputs.eda_image }}
           PROJECT_DIR: ${{ inputs.project_dir }}
@@ -77,19 +77,13 @@ jobs:
             -v "${PWD}:/work" \
             -w /work \
             "${EDA_IMAGE}" \
-            bash platform/flow/synth.sh --project "${PROJECT_DIR}"
+            bash platform/flow/rtl_sim.sh --project "${PROJECT_DIR}"
           sudo chown -R "$(id -u):$(id -g)" "output/${PROJECT_ID}" 2>/dev/null || true
 
-      - name: Upload Stage 2 Artifact (Synthesized Netlists & Sim Logs)
+      - name: Upload Stage 1 Artifact (RTL Simulation Log)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stage2-synth-mapping-${{ inputs.project_id }}-${{ github.run_number }}
-          path: |
-            output/${{ inputs.project_id }}/work/*_gl.v
-            output/${{ inputs.project_id }}/work/*_syn.v
-            output/${{ inputs.project_id }}/reports/synth_stats.json
-            output/${{ inputs.project_id }}/logs/rtl_sim.log
-            output/${{ inputs.project_id }}/logs/synth.log
-            output/${{ inputs.project_id }}/logs/gl_sim.log
+          name: stage1-rtl-sim-${{ inputs.project_id }}-${{ github.run_number }}
+          path: output/${{ inputs.project_id }}/logs/rtl_sim.log
           if-no-files-found: ignore
