@@ -3,7 +3,7 @@
 # Separated from 01-design-agent.yml so the main chip-design workflow displays
 # a clean 5-stage ASIC pipeline DAG without unrelated skipped hint jobs.
 # ==============================================================================
-name: 01b-comment-hint
+name: "Helper: /agy Comment Reminder"
 
 on:
   issue_comment:
