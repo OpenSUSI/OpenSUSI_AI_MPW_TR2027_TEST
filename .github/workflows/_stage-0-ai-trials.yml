@@ -421,10 +421,12 @@ jobs:
 
           if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
             cp tools/versions.yaml /tmp/main_versions.yaml
+            cp shuttle/shuttle.yaml /tmp/main_shuttle.yaml
             cp platform/scripts/run_agy_cli.py /tmp/run_agy_cli.py
             cp platform/scripts/run_antigravity_agent.py /tmp/run_antigravity_agent.py
           else
             git show origin/main:tools/versions.yaml > /tmp/main_versions.yaml
+            git show origin/main:shuttle/shuttle.yaml > /tmp/main_shuttle.yaml
             git show origin/main:platform/scripts/run_agy_cli.py > /tmp/run_agy_cli.py
             git show origin/main:platform/scripts/run_antigravity_agent.py > /tmp/run_antigravity_agent.py
           fi
@@ -446,14 +448,25 @@ jobs:
           print(os.environ.get("AGY_MODEL_OVERRIDE") or m["ai"].get("antigravity_model", "gemini-4-neon"))
           PY
           )"
-          PRINT_TIMEOUT="$(python3 - <<'PY'
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import sys
           sys.path.insert(0, "platform/scripts")
           from config_loader import load_yaml
-          m = load_yaml("/tmp/main_versions.yaml")
-          print(m["ai"].get("print_timeout", "25m"))
+          v = load_yaml("/tmp/main_versions.yaml")
+          s = load_yaml("/tmp/main_shuttle.yaml")
+          sec = s.get("shuttle") or {}
+          dry_run = bool(sec.get("dry_run", sec.get("dryRun", False)))
+          profile = "dry_run" if dry_run else "production"
+          ai_cfg = v.get("ai") or {}
+          prof = (ai_cfg.get("stage0_limits") or {}).get(profile) or {}
+          max_trials = int(prof.get("max_trials", 3 if dry_run else 8))
+          print_timeout = str(prof.get("print_timeout", "12m" if dry_run else ai_cfg.get("print_timeout", "25m")))
+          watchdog_sec = int(prof.get("watchdog_sec", 900 if dry_run else 1800))
+          print(f"shuttle_profile={profile}")
+          print(f"max_trials={max_trials}")
+          print(f"print_timeout={print_timeout}")
+          print(f"watchdog_sec={watchdog_sec}")
           PY
-          )"
 
           if [[ "${EDA_IMAGE}" == *pkg.dev/* ]]; then
             gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
@@ -466,7 +479,6 @@ jobs:
             echo "job_id=${JOB_ID}"
             echo "eda_image=${EDA_IMAGE}"
             echo "agy_model=${AGY_MODEL}"
-            echo "print_timeout=${PRINT_TIMEOUT}"
           } >> "$GITHUB_OUTPUT"
 
       - name: Run Antigravity CLI (Keyless GCP WIF / ADC — Zero Static API Keys)
@@ -482,6 +494,8 @@ jobs:
           EDA_IMAGE: ${{ steps.runtime.outputs.eda_image }}
           AGY_MODEL: ${{ steps.runtime.outputs.agy_model }}
           PRINT_TIMEOUT: ${{ steps.runtime.outputs.print_timeout }}
+          MAX_TRIALS: ${{ steps.runtime.outputs.max_trials }}
+          WATCHDOG_SEC: ${{ steps.runtime.outputs.watchdog_sec }}
           AGY_SANDBOX: ${{ inputs.dispatch_sandbox == true || vars.AGY_SANDBOX == 'true' }}
           PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
           USER_INSTRUCTION: ${{ github.event_name == 'workflow_dispatch' && inputs.dispatch_instruction || (github.event_name == 'issue_comment' && github.event.comment.body || 'Implement the chip design from docs/design-spec.md and achieve PASS across all 10 sign-off gates.') }}
@@ -498,6 +512,8 @@ jobs:
             --auth-mode adc \
             --model "${AGY_MODEL}" \
             --print-timeout "${PRINT_TIMEOUT}" \
+            --max-trials "${MAX_TRIALS}" \
+            --timeout-sec "${WATCHDOG_SEC}" \
             --instruction "${USER_INSTRUCTION}" \
             "${EXTRA_ARGS[@]}" || AGY_RC=$?
           echo "agy_rc=${AGY_RC}" >> "$GITHUB_OUTPUT"
@@ -515,6 +531,8 @@ jobs:
           EDA_IMAGE: ${{ steps.runtime.outputs.eda_image }}
           AGY_MODEL: ${{ steps.runtime.outputs.agy_model }}
           PRINT_TIMEOUT: ${{ steps.runtime.outputs.print_timeout }}
+          MAX_TRIALS: ${{ steps.runtime.outputs.max_trials }}
+          WATCHDOG_SEC: ${{ steps.runtime.outputs.watchdog_sec }}
           AGY_SANDBOX: ${{ inputs.dispatch_sandbox == true || vars.AGY_SANDBOX == 'true' }}
           PROJECT_DIR: ${{ steps.scaffold.outputs.project_dir }}
           USER_INSTRUCTION: ${{ github.event_name == 'workflow_dispatch' && inputs.dispatch_instruction || (github.event_name == 'issue_comment' && github.event.comment.body || 'Implement the chip design from docs/design-spec.md and achieve PASS across all 10 sign-off gates.') }}
@@ -532,6 +550,8 @@ jobs:
               --auth-mode api_key \
               --model "${AGY_MODEL}" \
               --print-timeout "${PRINT_TIMEOUT}" \
+              --max-trials "${MAX_TRIALS}" \
+              --timeout-sec "${WATCHDOG_SEC}" \
               --instruction "${USER_INSTRUCTION}" \
               "${EXTRA_ARGS[@]}" || AGY_RC=$?
             echo "harness_label=Antigravity CLI (AI Studio · ${AGY_MODEL})" >> "$GITHUB_OUTPUT"
