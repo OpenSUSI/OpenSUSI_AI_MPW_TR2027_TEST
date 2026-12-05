@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at_utc": "2026-12-04T07:10:33.287749+00:00",
+  "generated_at_utc": "2026-12-05T00:06:29.982157+00:00",
   "project": "c4003",
   "pdk": "tr1um",
   "top_module": "top",
@@ -35,17 +35,17 @@
     }
   },
   "metrics": {
-    "stdcell_count": 23,
-    "ff_count": 10,
+    "stdcell_count": 34,
+    "ff_count": 21,
     "comb_count": 13,
-    "utilization_pct": 4.98,
+    "utilization_pct": 8.67,
     "tap2_count": 44,
-    "fill3_count": 1113,
-    "fill2_count": 29,
+    "fill3_count": 1073,
+    "fill2_count": 23,
     "fill1_count": 0,
-    "net_count": 26,
-    "wirelength_um": 21092,
-    "signal_vias": 73,
+    "net_count": 37,
+    "wirelength_um": 25269,
+    "signal_vias": 93,
     "openroad_drc": 0,
     "klayout_drc_errors": 0,
     "lvs_match": true,
@@ -53,8 +53,8 @@
     "clock_period_ns": 100.0,
     "sta_wns_ns": 0.0,
     "sta_tns_ns": 0.0,
-    "sta_max_slack_ns": 58.046,
+    "sta_max_slack_ns": 71.668,
     "sta_min_slack_ns": 3.643,
-    "est_fmax_mhz": 23.84
+    "est_fmax_mhz": 35.3
   }
 }
