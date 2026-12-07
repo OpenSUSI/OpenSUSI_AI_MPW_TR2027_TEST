@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "submission_mode": "custom_url",
-  "generated_at_utc": "2026-12-07T06:11:18.179919+00:00",
+  "generated_at_utc": "2026-12-07T22:58:48.521711+00:00",
   "shuttle_id": "tr1um-mpw-2027test",
   "order_id": "ORD-261203-CTNJ3J-01",
   "project_id": "ord_261203_ctnj3j_01",
   "top_cell": "tr_1um_ord_261203_ctnj3j_01",
   "claimed_by_github": "jun1okamura",
   "source": {
-    "url": "https://github.com/jun1okamura/TR-1um_TEST_AI/actions/runs/47759061042",
+    "url": "https://github.com/jun1okamura/TR-1um_TEST_AI/actions/runs/47935986127",
     "bundle_sha256": ""
   }
 }
