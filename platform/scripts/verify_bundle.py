@@ -138,6 +138,8 @@ def main() -> None:
             subprocess.check_call([
                 "curl", "-fsSL", "--proto", "=https", "--max-redirs", "5",
                 "--max-filesize", str(MAX_BUNDLE_BYTES),
+                "--connect-timeout", "20", "--max-time", "180",
+                "--retry", "5", "--retry-delay", "3", "--retry-all-errors",
                 "-o", str(bundle_local), uri,
             ])
         else:

@@ -22,6 +22,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from datetime import datetime, timezone
@@ -69,21 +71,80 @@ def run_cmd(cmd: list[str], log_path: Path) -> str:
     return proc.stdout
 
 
-def github_get_json(url: str, token: str) -> dict[str, Any]:
+TRANSIENT_HTTP_CODES = {429, 500, 502, 503, 504}
+
+
+def github_get_json(url: str, token: str, retries: int = 5) -> dict[str, Any]:
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "opensusi-cleanroom-verifier"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    last_exc: Exception | None = None
+    for attempt in range(1, retries + 1):
+        req = urllib.request.Request(url, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            last_exc = exc
+            if exc.code not in TRANSIENT_HTTP_CODES or attempt == retries:
+                raise
+            delay = min(2 ** attempt, 20)
+            print(
+                f"WARN: GitHub API HTTP {exc.code} for {url} (attempt {attempt}/{retries}); retrying in {delay}s...",
+                flush=True,
+            )
+            time.sleep(delay)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt == retries:
+                raise
+            delay = min(2 ** attempt, 20)
+            print(
+                f"WARN: GitHub API request error ({exc}) for {url} (attempt {attempt}/{retries}); retrying in {delay}s...",
+                flush=True,
+            )
+            time.sleep(delay)
+    assert last_exc is not None
+    raise last_exc
 
 
-def download_artifact_zip(url: str, token: str, dst: Path) -> None:
-    cmd = ["curl", "-fsSL", "--proto", "=https", "--max-redirs", "5", "--max-filesize", str(MAX_ARTIFACT_BYTES)]
+def download_artifact_zip(url: str, token: str, dst: Path, retries: int = 4) -> None:
+    cmd = [
+        "curl", "-fsSL",
+        "--proto", "=https",
+        "--max-redirs", "5",
+        "--max-filesize", str(MAX_ARTIFACT_BYTES),
+        "--connect-timeout", "20",
+        "--max-time", "180",
+        "--retry", "3",
+        "--retry-delay", "3",
+        "--retry-all-errors",
+    ]
     if token:
         cmd.extend(["-H", f"Authorization: Bearer {token}"])
     cmd.extend(["-H", "Accept: application/vnd.github+json", "-o", str(dst), url])
-    subprocess.check_call(cmd)
+
+    last_exc: Exception | None = None
+    for attempt in range(1, retries + 1):
+        if dst.exists():
+            dst.unlink()
+        try:
+            subprocess.check_call(cmd)
+            if not zipfile.is_zipfile(dst):
+                raise RuntimeError(f"Downloaded file is not a valid zip archive: {dst}")
+            return
+        except Exception as exc:
+            last_exc = exc
+            if attempt == retries:
+                raise
+            delay = 3 * (2 ** (attempt - 1))
+            print(
+                f"WARN: Artifact download failed ({exc}) on attempt {attempt}/{retries}; retrying fresh redirect in {delay}s...",
+                flush=True,
+            )
+            time.sleep(delay)
+    assert last_exc is not None
+    raise last_exc
 
 
 def safe_extract_zip(zip_path: Path, unpack_dir: Path) -> list[Path]:
