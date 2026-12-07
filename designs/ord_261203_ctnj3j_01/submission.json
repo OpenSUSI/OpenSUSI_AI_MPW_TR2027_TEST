@@ -1,33 +1,14 @@
 {
   "schema_version": 1,
-  "generated_at_utc": "2026-12-05T01:40:20.850152+00:00",
+  "submission_mode": "custom_url",
+  "generated_at_utc": "2026-12-07T06:11:18.179919+00:00",
   "shuttle_id": "tr1um-mpw-2027test",
+  "order_id": "ORD-261203-CTNJ3J-01",
   "project_id": "ord_261203_ctnj3j_01",
-  "top_module": "top",
   "top_cell": "tr_1um_ord_261203_ctnj3j_01",
-  "pdk": "tr1um",
-  "signoff_status": "PASS",
-  "gcs_uri": "gs://opensusi-mpw-submissions/tr1um-mpw-2027test/ord_261203_ctnj3j_01/local",
-  "artifacts": {
-    "gds": {
-      "filename": "tr_1um_ord_261203_ctnj3j_01.gds",
-      "sha256": "c1541df44169a7d98bd15148e6f8a2940a8173e1fdebda00b1a8b5835e0bd40f"
-    },
-    "spice": {
-      "filename": "tr_1um_ord_261203_ctnj3j_01.cir",
-      "sha256": "f73e5ac3411305ed15dd84c9391a9fe4ff383e32d7772cf1d41860dab6e831d0"
-    },
-    "mdp_gds": {
-      "filename": "IP62_ord_261203_ctnj3j_01.gds",
-      "sha256": "ddce9e30af210194f1e839fb038fd91f503665740cf1c876ef9033c7efb332bf"
-    },
-    "bundle": {
-      "filename": "tr_1um_ord_261203_ctnj3j_01_mpw_bundle.tar.gz",
-      "sha256": "460461d8f3a5db7e59fc0c593f95a76fc047c322cba2bebc515b7e714a9e8627"
-    }
-  },
-  "tools_version": {
-    "container_tag": "v0.4.0",
-    "container_digest": "sha256:07dbec15b76fee87e6a638c4c9219cd3857e125e103d8b4643139110e50c8703"
+  "claimed_by_github": "jun1okamura",
+  "source": {
+    "url": "https://github.com/jun1okamura/TR-1um_TEST_AI/actions/runs/47759061042",
+    "bundle_sha256": ""
   }
 }
