@@ -193,7 +193,17 @@ def validate_pre(root: Path, project: str | None) -> list[str]:
     if design.get("schema_version") != 1:
         errors.append(f"[SCHEMA] Unsupported schema_version: {design.get('schema_version')} (expected 1)")
 
-    for sec in ("project", "pdk", "design", "targets", "verification", "signoff"):
+    submission_mode, sub_data = get_submission_mode(pdir)
+    is_prebuilt = submission_mode == "prebuilt_bundle"
+    is_custom_url = submission_mode == "custom_url"
+    is_artifact_only = is_prebuilt or is_custom_url
+
+    required_sections = (
+        ("project", "pdk", "design", "signoff")
+        if is_custom_url
+        else ("project", "pdk", "design", "targets", "verification", "signoff")
+    )
+    for sec in required_sections:
         if not isinstance(design.get(sec), dict):
             errors.append(f"[SCHEMA] Missing section '{sec}' in {pdir.name}/design.yaml")
 
@@ -239,11 +249,6 @@ def validate_pre(root: Path, project: str | None) -> list[str]:
         rel = pdk.get("signoff", {}).get(deck_key)
         if not rel or not (root / rel).exists():
             errors.append(f"[PDK] Missing sign-off deck '{deck_key}': {rel}")
-
-    submission_mode, sub_data = get_submission_mode(pdir)
-    is_prebuilt = submission_mode == "prebuilt_bundle"
-    is_custom_url = submission_mode == "custom_url"
-    is_artifact_only = is_prebuilt or is_custom_url
 
     # Project design files
     spec_path = pdir / "docs/design-spec.md"
