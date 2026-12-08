@@ -43,8 +43,9 @@ eda_tools:
 pdk:
   name: "tr1um"
   repo: "https://github.com/OpenSUSI/TR-1um.git"
-  branch: "dev"
-  commit: "0e8e5ad38b3fc2e5d6fcc19deb3751a461585302"
+  branch: "main"
+  tag: "v2.2701.0"
+  commit: "8b6256e69ba39d26ac042ab1aa810c9955b7ce84"
   profile: "platform/pdk/profiles/tr1um.yaml"
 
 skills:

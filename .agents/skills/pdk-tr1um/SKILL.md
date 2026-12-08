@@ -2,13 +2,13 @@
 name: pdk-tr1um
 description: Physical, padframe, standard-cell, and routing constraints for the OpenSUSI TR-1um 1.0 um 2-Metal 5.0 V CMOS PDK (tr1um_os_sc_11t).
 tool: pdk-tr1um
-tool_version: "0e8e5ad"
+tool_version: "v2.2701.0"
 ---
 
 # OpenSUSI TR-1um PDK Skill
 
 ## Technology Summary (`platform/pdk/profiles/tr1um.yaml`)
-- **Upstream PDK**: `OpenSUSI/TR-1um` (`dev` branch, commit `0e8e5ad`, `libs.ref/tr1um_os_sc_11t/` + `libs.tech/`).
+- **Upstream PDK**: `OpenSUSI/TR-1um` (tag `v2.2701.0`, commit `8b6256e`, `libs.ref/tr1um_os_sc_11t/` + `libs.tech/`).
 - **Standard Cell Library**: `tr1um_os_sc_11t` — ALL standard cell names carry the **`tr1um_os_sc_11t__`** prefix (e.g., `tr1um_os_sc_11t__BUF_X2`, `tr1um_os_sc_11t__DFFRB`, `tr1um_os_sc_11t__MUXDFFRB`, `tr1um_os_sc_11t__TAP2`, `tr1um_os_sc_11t__FILL3`, `tr1um_os_sc_11t__FILL2`).
 - **SDC driving cell rule**: Always write `set_driving_cell -lib_cell tr1um_os_sc_11t__BUF_X2 -pin Y $all_inputs_no_clk` in `constraints/timing.sdc` (do NOT use unprefixed `BUF_X2`).
 - **Process**: 1.0 um CMOS, **2 routing metals (`METAL1`, `METAL2`)**, **5.0 V** nominal VDD.
