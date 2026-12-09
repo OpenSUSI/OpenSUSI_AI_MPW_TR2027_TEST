@@ -1,0 +1,13 @@
+schema_version: 1
+project:
+  name: ord_261209_j2j4vl_01
+  order_id: ORD-261209-J2J4VL-01
+  slot_size: 1x1
+pdk:
+  name: tr1um
+design:
+  top_module: top
+  top_cell: tr_1um_ord_261209_j2j4vl_01
+signoff:
+  mdp:
+    file: IP62_ord_261209_j2j4vl_01.gds

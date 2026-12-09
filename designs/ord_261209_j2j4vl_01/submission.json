@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "submission_mode": "custom_url",
+  "generated_at_utc": "2026-12-09T05:23:28.317247+00:00",
+  "shuttle_id": "tr1um-mpw-2027test",
+  "order_id": "ORD-261209-J2J4VL-01",
+  "project_id": "ord_261209_j2j4vl_01",
+  "top_cell": "tr_1um_ord_261209_j2j4vl_01",
+  "claimed_by_github": "H-Ojiro",
+  "source": {
+    "url": "https://github.com/H-Ojiro/TR-1um_MPW_template_2027/actions/runs/48223951229",
+    "bundle_sha256": ""
+  }
+}
