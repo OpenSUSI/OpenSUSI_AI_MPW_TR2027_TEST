@@ -1,0 +1,52 @@
+# ==============================================================================
+# Project Design Manifest — designs/uart_lite/design.yaml
+# Auto-scaffolded from Issue #43 by scaffold_project.py
+# ==============================================================================
+
+schema_version: 1
+
+project:
+  name: "uart_lite"
+  title: "UART of simple implementation for Chip"
+  author: "noritsuna"
+  github_user: "noritsuna"
+  issue_number: 43
+  slot_size: "1x1"
+  description: "UART of simple implementation for Chip"
+
+pdk:
+  name: "tr1um"
+  profile: "platform/pdk/profiles/tr1um.yaml"
+
+design:
+  top_module: "UART_LITE"
+  top_cell: "tr_1um_uart_lite"
+  rtl_files:
+    - "rtl/top.v"
+  constraints:
+    sdc: "constraints/timing.sdc"
+    pin_order: "constraints/pin_order.cfg"
+
+targets:
+  clock_port: "clk"
+  clock_period_ns: 200.0
+  max_utilization_pct: 80.0
+  max_stdcells: 600
+  target_fmax_mhz: 5.0
+
+verification:
+  testbench: "verification/testbench/tb_top.v"
+  sim_timeout_sec: 60
+
+signoff:
+  precheck: true
+  drc: true
+  lvs:
+    enabled: true
+    netlist_only: false
+    strict_ports: true
+  mdp:
+    enabled: true
+    file: "IP62_uart_lite.gds"
+  sta:
+    enabled: true
