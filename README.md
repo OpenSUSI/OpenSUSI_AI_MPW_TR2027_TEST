@@ -1,5 +1,7 @@
 # OpenSUSI/OpenSUSI_AI_MPW_TR2027_TEST
 
+**English** | [日本語](./README.ja.md)
+
 **Aggregation-Site-First AI Chip Design & MPW Shuttle Platform (TR-1um 1.0 µm Test Shuttle)**
 
 This repository is the **single entry point** for the `OpenSUSI_AI_MPW_TR2027_TEST` shuttle, combining the **OpenSUSI × Google Aggregation-Site AI architecture** (`agy` headless CLI via keyless GCP WIF / ADC) with the official **8×8 TR-1um MPW reticle assembly flow** (`OpenSUSI/TR-1um` `v2.2701.0`, pinned `ghcr.io/opensusi/opensusi-eda:v0.4.0`).
