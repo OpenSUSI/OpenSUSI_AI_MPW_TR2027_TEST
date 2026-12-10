@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at_utc": "2026-12-10T00:14:49.721784+00:00",
+  "generated_at_utc": "2026-12-10T00:22:49.133002+00:00",
   "project": "my_alu_test",
   "pdk": "tr1um",
   "top_module": "top",
