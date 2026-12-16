@@ -4,7 +4,7 @@
 
 **Aggregation-Site-First AI Chip Design & MPW Shuttle Platform (TR-1um 1.0 µm Test Shuttle)**
 
-This repository is the **single entry point** for the `OpenSUSI_AI_MPW_TR2027_TEST` shuttle, combining the **OpenSUSI × Google Aggregation-Site AI architecture** (`agy` headless CLI via keyless GCP WIF / ADC) with the official **8×8 TR-1um MPW reticle assembly flow** (`OpenSUSI/TR-1um` `v2.2701.0`, pinned `ghcr.io/opensusi/opensusi-eda:v0.4.0`).
+This repository is the **single entry point** for the `OpenSUSI_AI_MPW_TR2027_TEST` shuttle, combining the **OpenSUSI × Google Aggregation-Site AI architecture** (`agy` headless CLI via keyless GCP WIF / ADC) with the official **8×8 TR-1um MPW reticle assembly flow** (`OpenSUSI/TR-1um` `v2.2701.0`, pinned `ghcr.io/opensusi/opensusi-eda:v0.5.0`).
 
 ---
 
@@ -63,7 +63,7 @@ AI design execution (`1. AI Chip Design`) is gated by confirmed orders and separ
 | **4. 8x8 Shuttle GDSII Assembly** | `.github/workflows/03-shuttle-assemble.yml` | Assembles Tile 0 (`IP62_wladek60.gds` TEG), placed user dies (corner logos + XY marks), and `GDSII_FILL.gds` into `ALL_GDSII_MDP.gds` and publishes the `aggregate-current` Release |
 
 ### 6-Stage Breakdown of `1. AI Chip Design`
-- **Stage 0 — `AI_trials`** (`_stage-0-ai-trials.yml`): Runs headless `agy` (`gemini-4-neon`, keyless GCP WIF / ADC) inside a fresh `opensusi-eda:v0.4.0` container guided by `AGENTS.md`, `tools/versions.yaml`, and modular `.agents/skills/<tool>/SKILL.md`.
+- **Stage 0 — `AI_trials`** (`_stage-0-ai-trials.yml`): Runs headless `agy` (`gemini-4-neon`, keyless GCP WIF / ADC) inside a fresh `opensusi-eda:v0.5.0` container guided by `AGENTS.md`, `tools/versions.yaml`, and modular `.agents/skills/<tool>/SKILL.md`. *(Optional on-demand **Google XLS** `v0.0.0-11466-gcce2140a2` is also bundled in `opensusi-eda:v0.5.0` for DSLX HLS when explicitly instructed by the user or AI agent; see [`.agents/skills/xls/SKILL.md`](./.agents/skills/xls/SKILL.md).)*
 - **Stage 1 — `RTL_sim`** (`_stage-1-rtl-sim.yml`): Air-gapped (`--network=none`) schema/pinout pre-validation and `iverilog` RTL simulation.
 - **Stage 2 — `Mapping`** (`_stage-2-mapping.yml`): Air-gapped `Yosys` synthesis / TR-1um stdcell mapping and post-mapping gate-level simulation.
 - **Stage 3 — `PnR`** (`_stage-3-pnr.yml`): Air-gapped `tr1um_place` 12-row floorplan/placement and `OpenROAD` global/detailed routing.

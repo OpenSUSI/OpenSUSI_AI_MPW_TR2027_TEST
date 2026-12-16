@@ -4,7 +4,7 @@
 
 **Aggregation-Site-First AI チップ設計 & MPW シャトルプラットフォーム（TR-1um 1.0 µm テストシャトル）**
 
-本リポジトリは、`OpenSUSI_AI_MPW_TR2027_TEST` シャトルの**単一エントリポイント**です。**OpenSUSI × Google Aggregation-Site AI アーキテクチャ**（キーレス GCP WIF / ADC による `agy` ヘッドレス CLI）と、公式 **8×8 TR-1um MPW レチクル組上げフロー**（`OpenSUSI/TR-1um` `v2.2701.0`、固定コンテナ `ghcr.io/opensusi/opensusi-eda:v0.4.0`）を統合しています。
+本リポジトリは、`OpenSUSI_AI_MPW_TR2027_TEST` シャトルの**単一エントリポイント**です。**OpenSUSI × Google Aggregation-Site AI アーキテクチャ**（キーレス GCP WIF / ADC による `agy` ヘッドレス CLI）と、公式 **8×8 TR-1um MPW レチクル組上げフロー**（`OpenSUSI/TR-1um` `v2.2701.0`、固定コンテナ `ghcr.io/opensusi/opensusi-eda:v0.5.0`）を統合しています。
 
 ---
 
@@ -63,7 +63,7 @@ AI チップ設計（`1. AI Chip Design`）は確定注文単一ゲートで制�
 | **4. 8x8 Shuttle GDSII Assembly** | `.github/workflows/03-shuttle-assemble.yml` | Tile 0（`IP62_wladek60.gds` TEG）、各ユーザーチップ（ロゴ＋XY マーク付き）、空き枠（`GDSII_FILL.gds`）を `ALL_GDSII_MDP.gds` へ組上げ、`aggregate-current` Release へ公開 |
 
 ### `1. AI Chip Design` の 6 ステージ構成
-- **Stage 0 — `AI_trials`**（`_stage-0-ai-trials.yml`）: 新規 `opensusi-eda:v0.4.0` コンテナ内で、`AGENTS.md`・`tools/versions.yaml`・`.agents/skills/<tool>/SKILL.md` を参照しながらヘッドレス `agy`（`gemini-4-neon`、キーレス GCP WIF / ADC）が自律設計探索を実行。
+- **Stage 0 — `AI_trials`**（`_stage-0-ai-trials.yml`）: 新規 `opensusi-eda:v0.5.0` コンテナ内で、`AGENTS.md`・`tools/versions.yaml`・`.agents/skills/<tool>/SKILL.md` を参照しながらヘッドレス `agy`（`gemini-4-neon`、キーレス GCP WIF / ADC）が自律設計探索を実行。*(なお `opensusi-eda:v0.5.0` には **Google XLS** `v0.0.0-11466-gcce2140a2` も同梱されており、基本ワークフローには含めず、ユーザーや AI エージェントの指示に応じてオンデマンドで DSLX 高位合成に利用できます。詳細は [`.agents/skills/xls/SKILL.md`](./.agents/skills/xls/SKILL.md) 参照。)*
 - **Stage 1 — `RTL_sim`**（`_stage-1-rtl-sim.yml`）: エアギャップ環境（`--network=none`）でスキーマ・ピン配置検証と `iverilog` RTL シミュレーションを実行。
 - **Stage 2 — `Mapping`**（`_stage-2-mapping.yml`）: エアギャップ環境で `Yosys` 論理合成・TR-1um 標準セルマッピングおよびゲートレベルシミュレーションを実行。
 - **Stage 3 — `PnR`**（`_stage-3-pnr.yml`）: エアギャップ環境で `tr1um_place` 12-row フロアプラン・配置および `OpenROAD` グローバル／詳細配線を実行。

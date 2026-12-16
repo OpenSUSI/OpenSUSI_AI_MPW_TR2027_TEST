@@ -2,7 +2,7 @@
 """
 Pattern B Pre-built Bundle Clean-Room Verifier for OpenSUSI Aggregation Site.
 
-Executes GDS-level Clean-Room Sign-Off inside pinned `opensusi-eda:v0.4.0`:
+Executes GDS-level Clean-Room Sign-Off inside pinned `opensusi-eda:v0.5.0`:
   1. Fetches bundle from --bundle / BUNDLE_PATH / BUNDLE_URI / submission.json
      (`source.bundle_url` or `gcs_uri/package/<bundle>`)
   2. Verifies bundle SHA256, safe tar extraction (zip-slip/symlink blocked),

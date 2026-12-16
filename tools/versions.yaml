@@ -7,8 +7,8 @@ schema_version: 1
 container:
   repository: "ghcr.io/opensusi/opensusi-eda"
   artifact_registry: "asia-northeast1-docker.pkg.dev/opensusi-eda-2026/eda/opensusi-eda"
-  tag: "v0.4.0"
-  digest: "sha256:07dbec15b76fee87e6a638c4c9219cd3857e125e103d8b4643139110e50c8703"
+  tag: "v0.5.0"
+  digest: "sha256:77785cd86d9761b3cccd3c14daf8dc0c7a8d4e3a6d0156939f0820a31f82f7af"
   platform: "linux/amd64"
 
 ai:
@@ -37,8 +37,9 @@ eda_tools:
   openroad: "v2.0"
   klayout: "0.30.13"
   ngspice: "45.2"
+  xls: "v0.0.0-11466-gcce2140a2"
   gemini_api_cli: "v0.5.0"
-  agy_cli: "1.5.21"
+  agy_cli: "1.5.32"
 
 pdk:
   name: "tr1um"
@@ -55,3 +56,4 @@ skills:
   klayout: ".agents/skills/klayout/SKILL.md"
   pdk_tr1um: ".agents/skills/pdk-tr1um/SKILL.md"
   shuttle_signoff: ".agents/skills/shuttle-signoff/SKILL.md"
+  xls: ".agents/skills/xls/SKILL.md"

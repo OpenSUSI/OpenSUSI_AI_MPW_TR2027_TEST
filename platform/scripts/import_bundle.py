@@ -383,7 +383,7 @@ def main() -> None:
             "summary": {"filename": "summary.json", "sha256": summary_sha},
         },
         "tools_version": {
-            "container_tag": b_tools.get("container_tag") or versions_cfg.get("container", {}).get("tag", "v0.4.0"),
+            "container_tag": b_tools.get("container_tag") or versions_cfg.get("container", {}).get("tag", "v0.5.0"),
             "container_digest": b_tools.get("container_digest") or versions_cfg.get("container", {}).get("digest", ""),
             "pdk_commit": b_tools.get("pdk_commit") or versions_cfg.get("pdk", {}).get("commit", ""),
         },

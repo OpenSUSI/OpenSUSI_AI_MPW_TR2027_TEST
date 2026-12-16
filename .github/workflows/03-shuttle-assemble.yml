@@ -30,7 +30,7 @@ jobs:
   assemble-shuttle:
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/opensusi/opensusi-eda:v0.4.0
+      image: ghcr.io/opensusi/opensusi-eda:v0.5.0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

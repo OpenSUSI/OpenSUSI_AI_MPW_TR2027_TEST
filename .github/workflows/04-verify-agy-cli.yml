@@ -1,6 +1,6 @@
 # ==============================================================================
 # 04-verify-agy-cli.yml — Manual Smoke Verification of Antigravity CLI (`agy`)
-# Tests headless `agy -p` inside native container `opensusi-eda:v0.4.0` under:
+# Tests headless `agy -p` inside native container `opensusi-eda:v0.5.0` under:
 #   1. AI Studio (`GEMINI_API_KEY` + inline `--settings '{"modelProvider":"gemini"}'`)
 #   2. GCP Enterprise / ADC (`google-github-actions/auth@v2`, keyless)
 # ==============================================================================
@@ -39,7 +39,7 @@ jobs:
   verify-agy-cli:
     runs-on: ubuntu-24.04
     container:
-      image: ghcr.io/opensusi/opensusi-eda:v0.4.0
+      image: ghcr.io/opensusi/opensusi-eda:v0.5.0
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}

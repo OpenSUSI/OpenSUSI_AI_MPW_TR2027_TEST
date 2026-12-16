@@ -27,6 +27,7 @@ Consult `tools/versions.yaml` and the modular skills under `.gemini/skills/`:
 - `.gemini/skills/openroad/SKILL.md` — Floorplan, Global/Detailed Route, STA (`wns_ns >= 0.0`), routing congestion/DRC triage.
 - `.gemini/skills/klayout/SKILL.md` — DEF→GDS assembly, DRC/LVS/MDP/IP62 sign-off & violation report debugging.
 - `.gemini/skills/shuttle-signoff/SKILL.md` — End-to-end `platform/flow/run_all.sh` execution and PR readiness criteria.
+- `.gemini/skills/xls/SKILL.md` — *(On-demand only)* Google XLS (`DSLX` → IR → opt → equivalence check → Verilog-2001 codegen) workflow; use only when requested by the user or design spec.
 
 ---
 
