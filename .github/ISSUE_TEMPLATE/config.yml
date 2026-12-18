@@ -1,1 +1,8 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
+contact_links:
+  - name: OpenSUSI TR-1um MPW DryRun 2027 Application (Free)
+    url: https://www.opensusi.org/mpw-service
+    about: Apply for free DryRun first and link your GitHub account on /mpw-submission to activate your AI design quota.
+  - name: OpenSUSI MPW FAQ & Support
+    url: https://www.opensusi.org/mpw-faq
+    about: Questions about DryRun, AI-assisted chip design, or MPW submissions.

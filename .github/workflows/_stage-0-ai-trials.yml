@@ -124,6 +124,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           ACTOR: ${{ github.actor }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          ISSUE_NUM: ${{ github.event.issue.number }}
+          IS_PR_COMMENT: ${{ github.event_name == 'issue_comment' && github.event.issue.pull_request != null }}
           REPO: ${{ github.repository }}
           LABELS_JSON: ${{ toJson(github.event.issue.labels.*.name) }}
           HAS_GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
@@ -135,13 +138,16 @@ jobs:
           ENTITLEMENT_ID_TOKEN: ${{ steps.portal_auth.outputs.id_token }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, subprocess, sys, urllib.parse, urllib.request
+          import json, os, re, subprocess, sys, urllib.parse, urllib.request
           from datetime import datetime, timezone
           sys.path.insert(0, "platform/scripts")
           from config_loader import load_shuttle, load_yaml
 
           event_name = os.environ["EVENT_NAME"]
           actor = os.environ["ACTOR"]
+          issue_author = os.environ.get("ISSUE_AUTHOR", "").strip()
+          issue_num = os.environ.get("ISSUE_NUM", "").strip()
+          is_pr_comment = os.environ.get("IS_PR_COMMENT", "").lower() == "true"
           repo = os.environ["REPO"]
           labels = set(json.loads(os.environ.get("LABELS_JSON", "[]") or "[]"))
           shuttle = load_shuttle()
@@ -150,26 +156,64 @@ jobs:
           data = load_yaml("shuttle/participants.yaml")
           tiers = data.get("tiers", {})
           participants = {
-              p["github_user"]: p
+              p["github_user"].lower(): p
               for p in data.get("participants", [])
               if isinstance(p, dict) and p.get("github_user")
           }
 
-          entry = participants.get(actor)
+          entry = participants.get(actor.lower())
           is_maintainer = bool(entry and entry.get("role") == "maintainer")
           portal_authorized = False
           portal_reason = ""
           rate_limited = False
+          ai_paused = False
+          not_owner = False
+          owner_login = issue_author
+
+          # For bot-created PRs (e.g. github-actions[bot] or Portal App bot), resolve
+          # the original human designer from the linked Issue (#N in branch or PR body).
+          if (
+              event_name == "issue_comment"
+              and is_pr_comment
+              and issue_num
+              and (issue_author.endswith("[bot]") or issue_author in ("opensusi-bot", ""))
+          ):
+              try:
+                  pr_json = subprocess.check_output(
+                      ["gh", "pr", "view", issue_num, "--json", "headRefName,body"],
+                      text=True,
+                  )
+                  pr_info = json.loads(pr_json)
+                  head_ref = str(pr_info.get("headRefName") or "")
+                  pr_body = str(pr_info.get("body") or "")
+                  m = re.match(r"^design/issue-(\d+)-", head_ref) or re.search(
+                      r"(?i)(?:closes|fixes|resolves)\s+#(\d+)", pr_body
+                  )
+                  if m:
+                      linked_num = m.group(1)
+                      linked_author = subprocess.check_output(
+                          ["gh", "api", f"repos/{repo}/issues/{linked_num}", "--jq", ".user.login"],
+                          text=True,
+                      ).strip()
+                      if linked_author:
+                          owner_login = linked_author
+              except Exception:
+                  pass
 
           if event_name == "workflow_dispatch":
               approved = is_maintainer
+          elif not is_maintainer and owner_login and actor.lower() != owner_login.lower():
+              # Block third-party /agy comments on someone else's Issue/PR BEFORE
+              # calling Portal consume=true or honoring the `approved` label.
+              approved = False
+              not_owner = True
           else:
               approved = (entry is not None) or ("approved" in labels)
 
           # Gate 1: Query OpenSUSI_MPW_Portal for Wix application-backed AI trial access
           api_url = (os.environ.get("ENTITLEMENT_API_URL") or shuttle.get("entitlement", {}).get("api_url", "")).rstrip("/")
           id_token = os.environ.get("ENTITLEMENT_ID_TOKEN", "").strip()
-          if not approved and event_name != "workflow_dispatch" and api_url and id_token:
+          if not approved and not not_owner and event_name != "workflow_dispatch" and api_url and id_token:
               q = urllib.parse.urlencode({"shuttle_id": shuttle_id, "github_user": actor, "consume": "true"})
               req = urllib.request.Request(
                   f"{api_url}/v1/ai-access/verify?{q}",
@@ -184,7 +228,9 @@ jobs:
                       portal_authorized = True
                   else:
                       portal_reason = str(pdata.get("reason", ""))
-                      if "quota_exceeded" in portal_reason:
+                      if "paused" in portal_reason.lower():
+                          ai_paused = True
+                      elif "quota_exceeded" in portal_reason.lower():
                           rate_limited = True
               except Exception as exc:
                   portal_reason = f"portal_error:{exc}"
@@ -236,8 +282,12 @@ jobs:
                   execution_mode = "self_hosted"
                   ready = True
 
+          safe_owner = re.sub(r"[^A-Za-z0-9_.\[\]-]", "", owner_login)
           print(f"approved={'true' if approved else 'false'}")
+          print(f"not_owner={'true' if not_owner else 'false'}")
+          print(f"ai_paused={'true' if ai_paused else 'false'}")
           print(f"rate_limited={'true' if rate_limited else 'false'}")
+          print(f"owner_login={safe_owner}")
           print(f"ready={'true' if ready else 'false'}")
           print(f"execution_mode={execution_mode}")
           print(f"entitlement_mode={ent_mode}")
@@ -249,17 +299,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE_NUM: ${{ github.event.issue.number }}
+          NOT_OWNER: ${{ steps.authz.outputs.not_owner }}
+          AI_PAUSED: ${{ steps.authz.outputs.ai_paused }}
           RATE_LIMITED: ${{ steps.authz.outputs.rate_limited }}
+          OWNER_LOGIN: ${{ steps.authz.outputs.owner_login }}
         run: |
-          if [[ "${RATE_LIMITED}" == "true" ]]; then
+          if [[ "${NOT_OWNER}" == "true" ]]; then
             cat > /tmp/msg.md <<EOF
-          ⏳ Daily AI design run quota reached for \`@${{ github.actor }}\` (per \`shuttle/participants.yaml\`). Please retry tomorrow UTC or ask a maintainer for assistance.
+          🚫 Only the author of this issue/PR (\`@${OWNER_LOGIN}\`) or a maintainer may trigger AI design runs on this thread.
+
+          To start your own TR-1um chip design, please open a new issue using the **New TR-1um Chip Design** template.
+          EOF
+          elif [[ "${AI_PAUSED}" == "true" ]]; then
+            cat > /tmp/msg.md <<EOF
+          ⏸️ AI-assisted chip design is temporarily paused by OpenSUSI maintainers. Please try again later, or submit your own GDSII via \`custom_url\` at https://www.opensusi.org/mpw-service.
+          EOF
+          elif [[ "${RATE_LIMITED}" == "true" ]]; then
+            cat > /tmp/msg.md <<EOF
+          ⏳ AI design run quota reached for \`@${{ github.actor }}\`. Please retry tomorrow (UTC) or contact OpenSUSI maintainers if you need additional runs.
           EOF
           else
             cat > /tmp/msg.md <<EOF
-          ⏳ Thanks for submitting your chip design! Your GitHub account (\`@${{ github.actor }}\`) is not yet listed in \`shuttle/participants.yaml\`.
+          ⏳ Thanks for your interest in **OpenSUSI TR-1um AI-Assisted Chip Design**! Your GitHub account (\`@${{ github.actor }}\`) does not yet have an active AI trial entitlement for this shuttle.
 
-          A maintainer will review and add the \`approved\` label to launch the AI chip design job.
+          ### How to activate your free DryRun AI quota (self-service)
+          1. Apply for **TR-1um MPW DryRun 2027** (free) at https://www.opensusi.org/mpw-service
+          2. Open the \`/mpw-submission\` link from your confirmation email, sign in with GitHub (\`@${{ github.actor }}\`), and select **AI Assisted**
+          3. Return to this issue and comment \`/agy implement\` to launch the AI design job
+
+          *(Invited participants may alternatively wait for a maintainer to add the \`approved\` label.)*
           EOF
           fi
           gh issue comment "${ISSUE_NUM}" --body-file /tmp/msg.md
