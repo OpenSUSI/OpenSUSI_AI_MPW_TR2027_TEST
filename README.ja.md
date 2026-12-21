@@ -4,7 +4,7 @@
 
 **Aggregation-Site-First AI チップ設計 & MPW シャトルプラットフォーム（TR-1um 1.0 µm テストシャトル）**
 
-本リポジトリは、`OpenSUSI_AI_MPW_TR2027_TEST` シャトルの**単一エントリポイント**です。**OpenSUSI × Google Aggregation-Site AI アーキテクチャ**（キーレス GCP WIF / ADC による `agy` ヘッドレス CLI）と、公式 **8×8 TR-1um MPW レチクル組上げフロー**（`OpenSUSI/TR-1um` `v2.2701.0`、固定コンテナ `ghcr.io/opensusi/opensusi-eda:v0.5.0`）を統合しています。
+本リポジトリは、`OpenSUSI_AI_MPW_TR2027_TEST` シャトルの**単一エントリポイント**です。**OpenSUSI × Google Aggregation-Site AI アーキテクチャ**（キーレス GCP WIF / ADC による `agy` ヘッドレス CLI）と、公式 **8×8 TR-1um MPW レチクル組上げフロー**（`OpenSUSI/TR-1um` `v2.2701.1`、固定コンテナ `ghcr.io/opensusi/opensusi-eda:v0.5.0`）を統合しています。
 
 ---
 

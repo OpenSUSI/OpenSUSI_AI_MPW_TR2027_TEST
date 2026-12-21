@@ -45,8 +45,8 @@ pdk:
   name: "tr1um"
   repo: "https://github.com/OpenSUSI/TR-1um.git"
   branch: "main"
-  tag: "v2.2701.0"
-  commit: "8b6256e69ba39d26ac042ab1aa810c9955b7ce84"
+  tag: "v2.2701.1"
+  commit: "79d27a16af76cb7105583babac93e848db430d0b"
   profile: "platform/pdk/profiles/tr1um.yaml"
 
 skills:

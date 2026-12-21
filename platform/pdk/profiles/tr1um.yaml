@@ -1,7 +1,7 @@
 # ==============================================================================
 # OpenSUSI TR-1um PDK Profile (Aggregation Site Platform Profile)
 # Reference: OpenSUSI TR-1um 1.0 um CMOS, 2-Metal (M1/M2), 5.0 V
-# Standard Cell Library: tr1um_os_sc_11t (from OpenSUSI/TR-1um v2.2701.0)
+# Standard Cell Library: tr1um_os_sc_11t (from OpenSUSI/TR-1um v2.2701.1)
 # ==============================================================================
 
 name: "tr1um"
@@ -11,8 +11,8 @@ flow_driver: "tr1um_2m"
 
 upstream:
   repo: "https://github.com/OpenSUSI/TR-1um.git"
-  ref: "v2.2701.0"
-  commit: "8b6256e69ba39d26ac042ab1aa810c9955b7ce84"
+  ref: "v2.2701.1"
+  commit: "79d27a16af76cb7105583babac93e848db430d0b"
   dir: "libs.tech"
 
 technology:
@@ -68,7 +68,7 @@ views:
   dffe_map: "platform/pdk/profiles/tr1um_collateral/openroad/dffe_map.v"
   abc_constr: "platform/pdk/profiles/tr1um_collateral/openroad/abc.constr"
   # Official TR-1um padframe library (libs.tech/)
-  frame_gds: "platform/pdk/tr1um/libs.tech/klayout/libraries/TR-1um_frame_25x25.gds"
+  frame_gds: "platform/pdk/tr1um/libs.tech/klayout/tr1um-libraries/TR-1um_frame_25x25.gds"
 
 signoff:
   drc_mode: "tr1um"
